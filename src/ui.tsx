@@ -3,6 +3,7 @@ import {
   createContext, useContext, useEffect, useMemo, useRef, useState,
   type ComponentType, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle, Apple, Baby, Beef, Book, Briefcase, Bus, CandlestickChart, Car, Check,
   ChevronLeft, ChevronRight, Coffee, Croissant, CupSoda, Film, Flame, Gamepad2, Gift, GraduationCap,
@@ -66,7 +67,7 @@ export function Modal({
   open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean;
 }) {
   if (!open) return null;
-  return (
+  const modal = (
     <div className="fixed inset-0 z-[120] grid place-items-center p-4" role="dialog" aria-modal>
       <div className="absolute inset-0" style={{ background: "rgba(3, 15, 10, 0.7)", backdropFilter: "blur(4px)" }} onClick={onClose} />
       <div className={`pop-in relative w-full ${wide ? "max-w-2xl" : "max-w-md"} card p-6 max-h-[88vh] overflow-y-auto`}
@@ -79,6 +80,7 @@ export function Modal({
       </div>
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 }
 
 /* ================= تأیید ================= */

@@ -74,7 +74,7 @@ export default function TxModal({
         if (parseResult.dateISO) setDate(parseResult.dateISO);
         const accountMatch =
           matchAccountByCard(state.accounts, undefined, parseResult.accountIdentifier) ??
-          matchAccountByBankName(state.accounts, initialSms.raw);
+          matchAccountByBankName(state.accounts, initialSms.raw, parseResult.bankLabel);
         setAccountId(accountMatch?.id ?? "");
         setSmsAccountUnmatched(!accountMatch);
         setCategoryId(state.categories.find((category) => category.type === parseResult.type)?.id ?? "");
@@ -92,7 +92,7 @@ export default function TxModal({
       setCategoryId(state.categories.find((c) => c.type === "expense")?.id ?? "");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing]);
+  }, [open, editing, initialSms, initialTransaction]);
 
   useEffect(() => {
     if (touchedCat || !open) return;
@@ -244,7 +244,7 @@ export default function TxModal({
     if (r.dateISO) setDate(r.dateISO);
     const matched =
       matchAccountByCard(state.accounts, undefined, r.accountIdentifier) ??
-      matchAccountByBankName(state.accounts, source);
+      matchAccountByBankName(state.accounts, source, r.bankLabel);
     setAccountId(matched?.id ?? "");
     setSmsAccountUnmatched(!matched);
     toast("ok", r.type === "income"

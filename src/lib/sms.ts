@@ -440,19 +440,23 @@ export function matchAccountByCard<T extends { name: string }>(
   cardTail?: string,
   accountNo?: string
 ): T | undefined {
-  const hit = (tail: string) =>
-    accounts.find((a) => {
+  const hit = (tail: string) => {
+    const normalizedTail = tail.replace(/[^0-9]/g, "");
+    if (!normalizedTail) return undefined;
+    return accounts.find((a) => {
       const digits = a.name.replace(/[^0-9]/g, "");
-      return digits.length >= 4 && (digits.endsWith(tail) || digits.includes(tail));
+      return digits.length >= 4 && (digits.endsWith(normalizedTail) || digits.includes(normalizedTail));
     });
-  return (cardTail && hit(cardTail)) || (accountNo && accountNo.length >= 5 && hit(accountNo)) || undefined;
+  };
+  return (cardTail && hit(cardTail)) || (accountNo && hit(accountNo)) || undefined;
 }
 
 export function matchAccountByBankName<T extends { name: string }>(
   accounts: T[],
-  smsText: string
+  smsText: string,
+  bankLabel?: string
 ): T | undefined {
-  const text = normalizeSmsText(smsText);
+  const text = normalizeSmsText(`${smsText}\n${bankLabel ?? ""}`);
   for (const a of accounts) {
     const tokens = a.name
       .split(/[\s\-–٬,.0-9]+/)
