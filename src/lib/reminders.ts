@@ -1,6 +1,7 @@
 /* ---------- یادآورهای بومی (اندروید) با @capacitor/local-notifications ----------
    زمان‌بندی اعلان‌ها برای:
      - قرارها: دقیقاً سرِ ساعت (با ترجیح «یادآور صوتی» صفحهٔ قرارها)
+     - تاریخ‌های مهم: چند روز قبل، ساعت ۹ صبح (با تکرار سالانهٔ شمسی)
      - سررسید بدهی‌ها: ۲ روز قبل
      - سررسید اقساط: ۱ روز قبل
      - هشدار بودجه: عبور از ۸۰٪ و ۱۰۰٪ سقف (یک‌بار در ماه برای هر دسته)
@@ -8,7 +9,10 @@
    بسته باشد (Force-stop / Doze) باز هم به‌موقع در نوار اعلان گوشی بیایند.
    فقط در پلتفرم بومی اجرا می‌شود؛ وب/PWA مسیر اعلان مرورگری خودش را دارد. */
 import type { AppState } from "./data";
-import { faDate, faMoney, faTime, inRange, jalaliMonthRange, jalaliToday, todayISO } from "./utils";
+import {
+  addDaysISO, faDate, faMoney, faTime, inRange, jalaliMonthRange, jalaliToday,
+  nextAnnualJalaliDate, todayISO,
+} from "./utils";
 import { isNativePlat } from "./native-files";
 
 /* هش deterministیک رشته به عدد صحیح (برای id اعلان) */
@@ -59,6 +63,22 @@ export async function rescheduleReminders(state: AppState): Promise<void> {
 
   /* ---- بدهی‌ها، اقساط و بودجه (با ترجیح «یادآورهای بومی» در تنظیمات) ---- */
   if (state.prefs.nativeReminders) {
+    for (const importantDate of state.important_dates ?? []) {
+      const occurrence = importantDate.annual
+        ? nextAnnualJalaliDate(importantDate.date, todayISO())
+        : importantDate.date;
+      const daysBefore = Math.max(0, importantDate.remindDaysBefore || 0);
+      const reminderDate = addDaysISO(occurrence, -daysBefore);
+      const at = atMorning(reminderDate, 0);
+      if (at.getTime() <= now) continue;
+      notes.push({
+        id: hashId(`important:${importantDate.id}:${occurrence}`),
+        title: "یادآوری تاریخ مهم",
+        body: `${importantDate.title} — ${faDate(occurrence)}`,
+        at,
+      });
+    }
+
     /* سررسید بدهی‌ها: ۲ روز قبل */
     for (const d of state.debts) {
       if (d.kind !== "debt" || !d.due) continue;

@@ -1,13 +1,13 @@
 /* ---------- صفحهٔ قرارها و برنامه‌ها ---------- */
 import { useEffect, useState } from "react";
 import { Bell, CalendarDays, Clock3, FileDown, Plus, TrendingUp } from "lucide-react";
-import { useStore, type Appointment } from "../lib/data";
+import { useStore, type Appointment, type ImportantDate } from "../lib/data";
 import {
-  addJalaliMonths, faDate, faNum, faTime, fireNotification, jalaliDateStr, jalaliFirstOffset,
+  addJalaliMonths, daysBetweenISO, faDate, faNum, faTime, fireNotification, jalaliDateStr, jalaliFirstOffset,
   jalaliMonthLen, jalaliShort, jalaliToISO, jalaliToday, MONTHS_FA, playChime, todayISO,
-  uid, useNow, WEEKDAYS_MIN,
+  nextAnnualJalaliDate, uid, useNow, WEEKDAYS_MIN,
 } from "../lib/utils";
-import { DeleteBtn, EditBtn, Field, JalaliPicker, MicButton, Modal, TInput, useToast } from "../ui";
+import { DeleteBtn, EditBtn, Field, JalaliPicker, MicButton, Modal, TInput, TSelect, useToast } from "../ui";
 import { isNativePlat } from "../lib/native-files";
 import { requestNotificationPermission } from "../lib/reminders";
 import { dl } from "./shared";
@@ -21,6 +21,8 @@ export default function AppointmentsPage() {
   const [selDay, setSelDay] = useState(todayISO());
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [openForm, setOpenForm] = useState(false);
+  const [importantDateEditing, setImportantDateEditing] = useState<ImportantDate | null>(null);
+  const [openImportantDateForm, setOpenImportantDateForm] = useState(false);
 
   const len = jalaliMonthLen(view.jy, view.jm);
   const off = jalaliFirstOffset(view.jy, view.jm);
@@ -31,6 +33,15 @@ export default function AppointmentsPage() {
     .filter((a) => a.date >= todayISO() && !a.done)
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
     .slice(0, 5);
+  const upcomingImportantDates = (state.important_dates ?? [])
+    .map((item) => ({
+      item,
+      nextDate: item.annual ? nextAnnualJalaliDate(item.date, todayISO()) : item.date,
+    }))
+    .map((entry) => ({ ...entry, daysRemaining: daysBetweenISO(todayISO(), entry.nextDate) }))
+    .sort((a, b) =>
+      Number(a.daysRemaining < 0) - Number(b.daysRemaining < 0) ||
+      a.daysRemaining - b.daysRemaining || a.nextDate.localeCompare(b.nextDate));
 
   return (
     <div className="grid gap-5">
@@ -194,7 +205,131 @@ export default function AppointmentsPage() {
           <ApptForm open={openForm} onClose={() => { setOpenForm(false); setEditing(null); }} editing={editing} />
         </div>
       </div>
+
+      <section className="card p-5 rise-in">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div>
+            <h2 className="text-[14px] font-black">تاریخ‌های مهم</h2>
+            <p className="text-[10.5px] font-bold mt-0.5" style={{ color: "var(--fp-text3)" }}>تولد، بیمه، معاینه فنی و قراردادها</p>
+          </div>
+          <button className="btn btn-gold btn-sm" onClick={() => { setImportantDateEditing(null); setOpenImportantDateForm(true); }}>
+            <Plus className="w-4 h-4" strokeWidth={3} /> تاریخ جدید
+          </button>
+        </div>
+        {upcomingImportantDates.length === 0 ? (
+          <p className="text-[12px] font-bold py-5 text-center" style={{ color: "var(--fp-text3)" }}>تاریخ مهمی برای نمایش ندارید.</p>
+        ) : (
+          <div className="grid sm:grid-cols-2 gap-2">
+            {upcomingImportantDates.map(({ item, nextDate, daysRemaining }) => (
+              <div key={item.id} className="flex items-center gap-3 rounded-xl border px-3.5 py-3"
+                style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>
+                <CalendarDays className="w-5 h-5 shrink-0" style={{ color: "var(--fp-accent)" }} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12.5px] font-black truncate">{item.title}</p>
+                  <p className="text-[10.5px] font-bold mt-0.5" style={{ color: "var(--fp-text3)" }}>
+                    {importantDateCategoryLabel(item.category)} · {faDate(nextDate)} · {item.annual ? "هر سال" : "یک‌بار"}
+                  </p>
+                </div>
+                <span className="chip !cursor-default !py-1 shrink-0" style={{ color: daysRemaining === 0 ? "var(--fp-coral)" : "var(--fp-mint)" }}>
+                  {daysRemaining < 0 ? "گذشته" : daysRemaining === 0 ? "امروز" : `${faNum(daysRemaining)} روز`}
+                </span>
+                <EditBtn onClick={() => { setImportantDateEditing(item); setOpenImportantDateForm(true); }} />
+                <DeleteBtn onClick={() => { trashItem("important_dates", item.id, item.title); toast("warn", "تاریخ مهم حذف شد."); }} />
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      <ImportantDateForm
+        open={openImportantDateForm}
+        editing={importantDateEditing}
+        onClose={() => { setOpenImportantDateForm(false); setImportantDateEditing(null); }}
+      />
     </div>
+  );
+}
+
+const IMPORTANT_DATE_CATEGORIES: ImportantDate["category"][] = ["birthday", "insurance", "car", "contract", "other"];
+const importantDateCategoryLabel = (category: ImportantDate["category"]): string => ({
+  birthday: "تولد", insurance: "بیمه", car: "خودرو", contract: "قرارداد", other: "سایر",
+})[category];
+
+function ImportantDateForm({ open, onClose, editing }: {
+  open: boolean; onClose: () => void; editing: ImportantDate | null;
+}) {
+  const { mutate } = useStore();
+  const toast = useToast();
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState(todayISO());
+  const [category, setCategory] = useState<ImportantDate["category"]>("other");
+  const [annual, setAnnual] = useState(false);
+  const [remindDaysBefore, setRemindDaysBefore] = useState(1);
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    if (editing) {
+      setTitle(editing.title);
+      setDate(editing.date);
+      setCategory(editing.category);
+      setAnnual(editing.annual);
+      setRemindDaysBefore(editing.remindDaysBefore);
+      setNote(editing.note ?? "");
+    } else {
+      setTitle("");
+      setDate(todayISO());
+      setCategory("other");
+      setAnnual(false);
+      setRemindDaysBefore(1);
+      setNote("");
+    }
+  }, [open, editing]);
+
+  const save = () => {
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return toast("warn", "عنوان تاریخ مهم را بنویسید.");
+    const value: ImportantDate = {
+      id: editing?.id ?? uid(), title: cleanTitle, date, category, annual,
+      remindDaysBefore, note: note.trim() || undefined,
+    };
+    mutate((d) => {
+      if (editing) {
+        const existing = d.important_dates.find((item) => item.id === editing.id);
+        if (existing) Object.assign(existing, value);
+      } else {
+        d.important_dates.push(value);
+      }
+    }, `تاریخ مهم «${cleanTitle}» ${editing ? "ویرایش شد" : "ثبت شد"}`);
+    toast("ok", editing ? "تاریخ مهم ویرایش شد." : "تاریخ مهم ثبت شد.");
+    onClose();
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title={editing ? "ویرایش تاریخ مهم" : "تاریخ مهم جدید"}>
+      <div className="grid gap-3.5">
+        <Field label="عنوان"><TInput value={title} onChange={(event) => setTitle(event.target.value)} placeholder="مثلاً: تمدید بیمهٔ خودرو" /></Field>
+        <Field label="تاریخ (شمسی)"><JalaliPicker value={date} onChange={setDate} /></Field>
+        <Field label="دسته‌بندی">
+          <TSelect value={category} onChange={(event) => setCategory(event.target.value as ImportantDate["category"])}>
+            {IMPORTANT_DATE_CATEGORIES.map((item) => <option key={item} value={item}>{importantDateCategoryLabel(item)}</option>)}
+          </TSelect>
+        </Field>
+        <label className="flex items-center gap-2 text-[12px] font-bold cursor-pointer">
+          <input type="checkbox" checked={annual} onChange={(event) => setAnnual(event.target.checked)} />
+          تکرار سالانه بر اساس تقویم شمسی
+        </label>
+        <Field label="یادآوری چند روز قبل">
+          <TSelect value={remindDaysBefore} onChange={(event) => setRemindDaysBefore(Number(event.target.value))}>
+            <option value={1}>۱ روز قبل</option><option value={3}>۳ روز قبل</option><option value={7}>۷ روز قبل</option>
+          </TSelect>
+        </Field>
+        <Field label="یادداشت (اختیاری)"><TInput value={note} onChange={(event) => setNote(event.target.value)} /></Field>
+        <div className="flex justify-end gap-2 mt-1">
+          <button className="btn btn-ghost" onClick={onClose}>انصراف</button>
+          <button className="btn btn-gold" onClick={save}><Plus className="w-4 h-4" strokeWidth={3} /> ذخیره</button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

@@ -93,7 +93,8 @@ export const decodeState = (code: string): AppState | null => {
 export function isEmptyLedgerState(s: AppState): boolean {
   const meaningfulCollections = [
     s.transactions, s.transfers, s.debts, s.installments, s.budgets, s.recurring,
-    s.savings_goals, s.appointments, s.notes, s.cheques, s.splits, s.challenges,
+    s.savings_goals, s.appointments, s.daily_tasks ?? [], s.important_dates ?? [],
+    s.notes, s.cheques, s.splits, s.challenges,
     s.currencies, s.assets, s.subscriptions, s.activity_logs, s.telegram_users,
     s.quick_templates ?? [], s.trash, s.tombstones,
   ];
@@ -408,7 +409,8 @@ const ledgerFingerprint = (s: AppState): string =>
   JSON.stringify([
     s.transactions, s.transfers, s.accounts, s.categories, s.tags, s.debts,
     s.installments, s.budgets, s.payment_methods, s.recurring, s.savings_goals,
-    s.appointments, s.notes, s.cheques, s.splits, s.challenges, s.currencies,
+    s.appointments, s.daily_tasks ?? [], s.important_dates ?? [],
+    s.notes, s.cheques, s.splits, s.challenges, s.currencies,
     s.assets, s.subscriptions, s.quick_templates ?? [], s.tombstones ?? [],
   ]);
 

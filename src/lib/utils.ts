@@ -101,6 +101,23 @@ export function addDaysISO(iso: string, n: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+export function nextAnnualJalaliDate(iso: string, fromISO = todayISO()): string {
+  const { jm, jd } = isoToJalali(iso);
+  let { jy } = isoToJalali(fromISO);
+  let occurrence = jalaliToISO(jy, jm, Math.min(jd, jalaliMonthLen(jy, jm)));
+  if (occurrence < fromISO) {
+    jy += 1;
+    occurrence = jalaliToISO(jy, jm, Math.min(jd, jalaliMonthLen(jy, jm)));
+  }
+  return occurrence;
+}
+
+export function daysBetweenISO(fromISO: string, toISO: string): number {
+  const [fy, fm, fd] = fromISO.slice(0, 10).split("-").map(Number);
+  const [ty, tm, td] = toISO.slice(0, 10).split("-").map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
+}
+
 /** تاریخ امروز به وقت محلی (نه UTC) — برای ایران بین ۰۰:۰۰ تا ۰۳:۳۰ حیاتی است */
 export function localISODate(d: Date): string {
   const p = (x: number) => String(x).padStart(2, "0");

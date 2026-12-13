@@ -86,6 +86,12 @@ export interface PayMethod { id: ID; name: string; }
 export interface Recurring { id: ID; title: string; type: "income" | "expense"; amount: number; categoryId: ID; accountId: ID; dayOfMonth: number; lastRun?: string; }
 export interface Goal { id: ID; title: string; target: number; saved: number; deadline?: string; }
 export interface Appointment { id: ID; date: string; time: string; title: string; note?: string; done?: boolean; }
+export interface DailyTask { id: ID; title: string; date: string; done: boolean; createdAt: number; }
+export interface ImportantDate {
+  id: ID; title: string; date: string;
+  category: "birthday" | "insurance" | "car" | "contract" | "other";
+  annual: boolean; remindDaysBefore: number; note?: string;
+}
 export interface Note { id: ID; title: string; body: string; date: string; color: string; cat?: string; pinned?: boolean; createdAt: number; }
 export interface Cheque { id: ID; kind: "in" | "out"; bank: string; amount: number; date: string; person: string; status: "pending" | "cashed" | "bounced"; }
 export interface Challenge { id: ID; title: string; target: number; saved: number; perDay: number; }
@@ -122,7 +128,8 @@ export interface Prefs {
 export interface AppState {
   accounts: Account[]; categories: Category[]; tags: TagDef[]; transactions: Tx[]; transfers: Transfer[];
   debts: Debt[]; installments: Installment[]; budgets: Budget[]; payment_methods: PayMethod[];
-  recurring: Recurring[]; savings_goals: Goal[]; appointments: Appointment[]; notes: Note[]; cheques: Cheque[];
+  recurring: Recurring[]; savings_goals: Goal[]; appointments: Appointment[]; daily_tasks: DailyTask[];
+  important_dates: ImportantDate[]; notes: Note[]; cheques: Cheque[];
   splits: ExpenseSplit[];
   quick_templates: QuickTemplate[];
   challenges: Challenge[]; currencies: Currency[]; assets: Asset[]; subscriptions: Subscription[];
@@ -245,6 +252,8 @@ function seed(): AppState {
       { id: uid(), date: addDaysISO(t, 2), time: "10:00", title: "ویزیت دندانپزشکی", note: "کلینیک دکتر راد" },
       { id: uid(), date: addDaysISO(t, 5), time: "18:00", title: "شام با مریم و رضا", note: "رستوران شاندیز" },
     ],
+    daily_tasks: [],
+    important_dates: [],
     notes: [
       { id: uid(), title: "ایدهٔ پس‌انداز", body: "هر ماه ۱۰٪ از حقوق را همان روز به صندوق طلا منتقل کنم.", date: d(3), color: "#ffd76b", createdAt: Date.now() - 3 * 86400000 },
     ],
@@ -290,6 +299,8 @@ export function emptyState(): AppState {
   s.recurring = [];
   s.savings_goals = [];
   s.appointments = [];
+  s.daily_tasks = [];
+  s.important_dates = [];
   s.notes = [];
   s.cheques = [];
   s.challenges = [];
@@ -305,6 +316,8 @@ export function emptyState(): AppState {
 export function migrateLoadedState(parsed: AppState): AppState {
   if (typeof parsed.rev !== "number") parsed.rev = 0;
   if (!Array.isArray(parsed.notes)) parsed.notes = [];
+  if (!Array.isArray(parsed.daily_tasks)) parsed.daily_tasks = [];
+  if (!Array.isArray(parsed.important_dates)) parsed.important_dates = [];
   if (!Array.isArray(parsed.quick_templates)) parsed.quick_templates = [];
   else {
     parsed.quick_templates = parsed.quick_templates.map((template) => ({
@@ -463,8 +476,8 @@ function applyRecurring(s: AppState) {
 export type TableName = keyof Pick<
   AppState,
   "accounts" | "categories" | "tags" | "transactions" | "transfers" | "debts" | "installments" |
-  "budgets" | "payment_methods" | "recurring" | "savings_goals" | "appointments" | "notes" |
-  "cheques" | "splits" | "quick_templates" | "challenges" | "currencies" | "assets" | "subscriptions" |
+  "budgets" | "payment_methods" | "recurring" | "savings_goals" | "appointments" | "daily_tasks" |
+  "important_dates" | "notes" | "cheques" | "splits" | "quick_templates" | "challenges" | "currencies" | "assets" | "subscriptions" |
   "activity_logs" | "telegram_users"
 >;
 
@@ -860,7 +873,7 @@ export function sampleFill(d: AppState) {
 export function clearData(d: AppState) {
   const clearedTables: TableName[] = [
     "transactions", "transfers", "debts", "installments", "budgets", "recurring",
-    "savings_goals", "appointments", "notes", "cheques", "splits", "challenges",
+    "savings_goals", "appointments", "daily_tasks", "important_dates", "notes", "cheques", "splits", "challenges",
     "currencies", "assets", "subscriptions", "quick_templates",
   ];
   const clearedAt = Date.now();

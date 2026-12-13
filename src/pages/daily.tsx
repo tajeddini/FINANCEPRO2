@@ -1,17 +1,23 @@
 /* ---------- صفحهٔ حالت روزانه ---------- */
-import { Bell, CalendarDays, Check, RefreshCw, Shield, Sun, TrendingUp } from "lucide-react";
+import { useState } from "react";
+import { Bell, CalendarDays, Check, Plus, RefreshCw, Shield, Sun, Trash2, TrendingUp } from "lucide-react";
 import { useStore, type ID } from "../lib/data";
 import {
   addDaysISO, faDate, faMoney, faNum, faTime, inRange, jalaliDateStr, jalaliMonthRange,
-  jalaliToday, localISODate, useNow,
+  jalaliToday, localISODate, uid, useNow,
 } from "../lib/utils";
-import { CatGlyph } from "../ui";
+import { CatGlyph, TInput, useToast } from "../ui";
 
 export default function DailyPage() {
-  const { state, mutate } = useStore();
+  const { state, mutate, trashItem } = useStore();
+  const toast = useToast();
+  const [taskTitle, setTaskTitle] = useState("");
   const now = useNow();
   const today = localISODate(now);
   const t = jalaliToday();
+  const visibleTasks = state.daily_tasks
+    .filter((task) => task.date === today || (!task.done && task.date < today))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
 
   const todayTxs = state.transactions.filter((x) => x.date === today);
   const spent = todayTxs.filter((x) => x.type === "expense" && !x.reimbursable).reduce((a, x) => a + x.amount, 0);
@@ -51,6 +57,22 @@ export default function DailyPage() {
     }, "وضعیت قرار تغییر کرد");
   };
 
+  const toggleTaskDone = (id: ID) => {
+    mutate((d) => {
+      const task = d.daily_tasks.find((item) => item.id === id);
+      if (task) task.done = !task.done;
+    }, "وضعیت کار روزانه تغییر کرد");
+  };
+
+  const addTask = () => {
+    const title = taskTitle.trim();
+    if (!title) return toast("warn", "عنوان کار را بنویسید.");
+    mutate((d) => {
+      d.daily_tasks.unshift({ id: uid(), title, date: today, done: false, createdAt: Date.now() });
+    }, `کار روزانهٔ «${title}» اضافه شد`);
+    setTaskTitle("");
+  };
+
   return (
     <div className="grid gap-5">
       <div className="rise-in">
@@ -62,6 +84,46 @@ export default function DailyPage() {
           <span className="tabular font-display text-[15px]" style={{ color: "var(--fp-accent)" }} dir="ltr">{faTime(now)}</span>
         </p>
       </div>
+
+      <section className="card p-5 rise-in" style={{ ["--d" as string]: "20ms" }}>
+        <h3 className="text-[14px] font-black flex items-center gap-2">
+          <Check className="w-4.5 h-4.5" style={{ color: "var(--fp-mint)" }} /> کارهای امروز
+        </h3>
+        <div className="flex gap-2 mt-3">
+          <TInput value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter") addTask(); }} placeholder="یک کار برای امروز..." />
+          <button type="button" className="btn btn-gold shrink-0" onClick={addTask} aria-label="افزودن کار">
+            <Plus className="w-4 h-4" strokeWidth={3} />
+          </button>
+        </div>
+        {visibleTasks.length === 0 ? (
+          <p className="text-[12px] font-bold py-5 text-center" style={{ color: "var(--fp-text3)" }}>هنوز کاری برای امروز ثبت نشده.</p>
+        ) : (
+          <div className="grid gap-2 mt-3">
+            {visibleTasks.map((task) => {
+              const carriedOver = task.date < today;
+              return (
+                <div key={task.id} className="flex items-center gap-3 rounded-xl border px-3 py-2.5"
+                  style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>
+                  <button type="button" onClick={() => toggleTaskDone(task.id)} aria-label={task.done ? "بازگرداندن کار" : "انجام کار"}
+                    className="w-5 h-5 rounded-md grid place-items-center shrink-0 border"
+                    style={{ borderColor: task.done ? "var(--fp-mint)" : "var(--fp-border2)", background: task.done ? "var(--fp-mint)" : "transparent" }}>
+                    {task.done && <Check className="w-3.5 h-3.5" strokeWidth={3.5} style={{ color: "#071b16" }} />}
+                  </button>
+                  <span className={`min-w-0 flex-1 text-[12.5px] font-bold break-words [overflow-wrap:anywhere] ${task.done ? "line-through opacity-55" : ""}`}>
+                    {task.title}
+                  </span>
+                  {carriedOver && <span className="chip !py-0.5 !text-[10px] shrink-0" style={{ color: "var(--fp-text3)" }}>از روزهای قبل</span>}
+                  <button type="button" className="icon-btn !w-8 !h-8 shrink-0" title="حذف کار"
+                    onClick={() => { trashItem("daily_tasks", task.id, task.title); toast("warn", "کار از فهرست حذف شد."); }}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <div className="grid sm:grid-cols-3 gap-4">
         <div className="card p-5 rise-in" style={{ ["--d" as string]: "40ms" }}>
