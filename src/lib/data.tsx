@@ -29,8 +29,7 @@ export interface Tx {
 }
 
 export interface QuickTemplate {
-  id: ID; title: string; amount: number; type: "income" | "expense";
-  categoryId: ID; accountId: ID; payMethod?: string; tag?: ID; note?: string;
+  id: ID; title: string; type: "income" | "expense"; categoryId: ID; tag?: ID;
 }
 
 export interface ExpenseSplit {
@@ -307,6 +306,15 @@ export function migrateLoadedState(parsed: AppState): AppState {
   if (typeof parsed.rev !== "number") parsed.rev = 0;
   if (!Array.isArray(parsed.notes)) parsed.notes = [];
   if (!Array.isArray(parsed.quick_templates)) parsed.quick_templates = [];
+  else {
+    parsed.quick_templates = parsed.quick_templates.map((template) => ({
+      id: template.id,
+      title: template.title,
+      type: template.type,
+      categoryId: template.categoryId,
+      tag: template.tag,
+    }));
+  }
   if (!Array.isArray(parsed.splits)) parsed.splits = [];
   if (!Array.isArray(parsed.tombstones)) parsed.tombstones = [];
   if (!Array.isArray(parsed.tags) || parsed.tags.length === 0) {

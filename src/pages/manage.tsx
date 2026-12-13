@@ -1,7 +1,7 @@
 /* ---------- صفحهٔ مدیریت (حساب‌ها، دسته‌ها، برچسب‌ها، بودجه‌ها، اهداف، دوره‌ای، روش پرداخت) ---------- */
 import { useEffect, useRef, useState } from "react";
 import { Bell, CheckCircle2, Plus, Repeat, Target, Trash2, Upload, Wallet } from "lucide-react";
-import { clearData, detectSmart, getReferences, getTags, sampleFill, trashInDraft, useStore, type QuickTemplate } from "../lib/data";
+import { clearData, getReferences, getTags, sampleFill, trashInDraft, useStore, type QuickTemplate } from "../lib/data";
 import { faDate, faMoney, faNum, inRange, jalaliMonthRange, jalaliToday, todayISO, uid } from "../lib/utils";
 import { checkSmsPermissions, loadPendingSms, markSmsUsed, matchAccountByBankName, matchAccountByCard, openSmsAppSettings, removeUsedSms, scanInboxForBankMessages, type PendingSmsTransaction } from "../lib/sms";
 import { AmountInput, Bar, CatGlyph, CATEGORY_ICONS, CATEGORY_ICON_LABELS, Confirm, DeleteBtn, EditBtn, Empty, Field, JalaliPicker, Modal, PeriodFilter, TInput, TSelect, usePeriod, useToast } from "../ui";
@@ -87,12 +87,15 @@ function QuickTemplatesTab() {
   const save = () => {
     if (!form) return;
     if (!form.title.trim()) return toast("warn", "عنوان را وارد کنید.");
-    if (form.amount <= 0) return toast("warn", "مبلغ باید بزرگ‌تر از صفر باشد.");
-    if (!form.categoryId || !form.accountId) return toast("warn", "حساب و دسته را انتخاب کنید.");
+    if (!form.categoryId) return toast("warn", "دسته را انتخاب کنید.");
+    const title = form.title.trim();
+    const duplicate = state.quick_templates.some((item) =>
+      item.id !== form.id && item.title === title && item.categoryId === form.categoryId && item.type === form.type);
+    if (duplicate) return toast("warn", "این تراکنش پرکاربرد از قبل ذخیره شده است.");
     mutate((d) => {
       const existing = d.quick_templates.find((item) => item.id === form.id);
-      if (existing) Object.assign(existing, { ...form, title: form.title.trim() });
-      else d.quick_templates.push({ ...form, id: uid(), title: form.title.trim() });
+      if (existing) Object.assign(existing, { ...form, title });
+      else d.quick_templates.push({ ...form, id: uid(), title });
     }, form.id ? "الگوی تراکنش ویرایش شد" : "الگوی تراکنش اضافه شد");
     toast("ok", form.id ? "الگوی تراکنش ویرایش شد." : "تراکنش پرکاربرد ساخته شد.");
     setForm(null);
@@ -102,9 +105,8 @@ function QuickTemplatesTab() {
     <div className="grid gap-3">
       <div className="flex justify-end">
         <button className="btn btn-gold btn-sm" onClick={() => setForm({
-          id: "", title: "", amount: 0, type: "expense",
+          id: "", title: "", type: "expense",
           categoryId: state.categories.find((category) => category.type === "expense")?.id ?? "",
-          accountId: state.accounts[0]?.id ?? "", payMethod: "کارت",
         })}><Plus className="w-4 h-4" /> الگوی جدید</button>
       </div>
       {state.quick_templates.length === 0 && <div className="card p-5"><Empty text="تراکنش پرکاربردی ثبت نشده." /></div>}
@@ -117,7 +119,6 @@ function QuickTemplatesTab() {
               <p className="text-[13px] font-black truncate">{item.title}</p>
               <p className="text-[10.5px] font-bold mt-0.5" style={{ color: "var(--fp-text3)" }}>{category?.name ?? "بدون دسته"} · {item.type === "income" ? "درآمد" : "هزینه"}</p>
             </div>
-            <p className="text-[13px] font-black tabular shrink-0">{faMoney(item.amount)} تومان</p>
             <span className="flex gap-1.5 shrink-0">
               <EditBtn onClick={() => setForm({ ...item })} />
               <DeleteBtn onClick={() => { trashItem("quick_templates", item.id, item.title); toast("warn", "الگوی تراکنش حذف شد."); }} />
@@ -129,7 +130,6 @@ function QuickTemplatesTab() {
         <Modal open onClose={() => setForm(null)} title={form.id ? "ویرایش تراکنش پرکاربرد" : "تراکنش پرکاربرد جدید"}>
           <div className="grid gap-3.5">
             <Field label="عنوان"><TInput value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></Field>
-            <Field label="مبلغ (تومان)"><AmountInput value={String(form.amount || "")} onChange={(value) => setForm({ ...form, amount: Number(value) || 0 })} /></Field>
             <Field label="نوع">
               <TSelect value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value as "income" | "expense", categoryId: state.categories.find((category) => category.type === event.target.value)?.id ?? "" })}>
                 <option value="expense">هزینه</option><option value="income">درآمد</option>
@@ -140,12 +140,12 @@ function QuickTemplatesTab() {
                 {state.categories.filter((category) => category.type === form.type).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
               </TSelect>
             </Field>
-            <Field label="حساب">
-              <TSelect value={form.accountId} onChange={(event) => setForm({ ...form, accountId: event.target.value })}>
-                {state.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            <Field label="برچسب (اختیاری)">
+              <TSelect value={form.tag ?? ""} onChange={(event) => setForm({ ...form, tag: event.target.value || undefined })}>
+                <option value="">بدون برچسب</option>
+                {state.tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.label}</option>)}
               </TSelect>
             </Field>
-            <Field label="روش پرداخت"><TInput value={form.payMethod ?? ""} onChange={(event) => setForm({ ...form, payMethod: event.target.value })} /></Field>
             <div className="flex justify-end gap-2">
               <button className="btn btn-ghost" onClick={() => setForm(null)}>انصراف</button>
               <button className="btn btn-gold" onClick={save}>ذخیره</button>
@@ -163,6 +163,8 @@ function SmsTab() {
   const smsPeriod = usePeriod("all");
   const [smsItems, setSmsItems] = useState<PendingSmsTransaction[]>(() => loadPendingSms());
   const [smsToReview, setSmsToReview] = useState<PendingSmsTransaction | null>(null);
+  const [smsTemplate, setSmsTemplate] = useState<QuickTemplate | null>(null);
+  const [smsTemplatePick, setSmsTemplatePick] = useState<PendingSmsTransaction | null>(null);
   const scanFromDate = state.prefs.smsScanFromDate ?? todayISO();
 
   useEffect(() => {
@@ -192,30 +194,30 @@ function SmsTab() {
     toast("ok", "پیامک ثبت‌شده حذف شد.");
   };
 
-  const quickConfirmSms = (item: PendingSmsTransaction) => {
+  const chooseSmsTemplate = (item: PendingSmsTransaction, template: QuickTemplate) => {
     const account = matchAccountByCard(state.accounts, undefined, item.parsed.accountIdentifier)
       ?? matchAccountByBankName(state.accounts, item.raw, item.parsed.bankLabel);
     if (!account) {
       setSmsToReview(item);
+      setSmsTemplate(template);
+      setSmsTemplatePick(null);
       return;
     }
-    const detected = detectSmart(item.raw, state.categories);
-    const category = state.categories.find((candidate) => candidate.id === detected.categoryId)
-      ?? state.categories.find((candidate) => candidate.name === "متفرقه" && candidate.type === item.parsed.type)
-      ?? state.categories.find((candidate) => candidate.type === item.parsed.type);
-    if (!category) return toast("warn", "دستهٔ مناسب برای ثبت پیامک پیدا نشد.");
+    const category = state.categories.find((candidate) => candidate.id === template.categoryId);
+    if (!category) return toast("warn", "دستهٔ این تراکنش پرکاربرد پیدا نشد؛ ابتدا الگو را ویرایش کنید.");
     const newId = uid();
     mutate((d) => {
       d.transactions.unshift({
-        id: newId, date: todayISO(), type: item.parsed.type, amount: item.parsed.amountToman,
-        title: category.name, note: `ثبت سریع پیامک ${item.parsed.bankLabel}`,
+        id: newId, date: item.parsed.dateISO ?? todayISO(), type: item.parsed.type, amount: item.parsed.amountToman,
+        title: category.name, note: template.title, tag: template.tag,
         categoryId: category.id, accountId: account.id, payMethod: "کارت",
         createdAt: Date.now(), source: "app",
       });
     }, "تراکنش پیامک به‌صورت سریع ثبت شد");
     markSmsUsed(item.id, newId);
     setSmsItems(loadPendingSms());
-    toast("ok", `پیامک ${item.parsed.bankLabel} ثبت سریع شد.`);
+    setSmsTemplatePick(null);
+    toast("ok", `پیامک «${template.title}» ثبت شد.`);
   };
 
   return (
@@ -235,8 +237,8 @@ function SmsTab() {
           const used = item.status === "used";
           return (
             <div key={item.id} role={used ? undefined : "button"} tabIndex={used ? undefined : 0}
-              onClick={() => { if (!used) setSmsToReview(item); }}
-              onKeyDown={(event) => { if (!used && (event.key === "Enter" || event.key === " ")) setSmsToReview(item); }}
+              onClick={() => { if (!used) { setSmsTemplate(null); setSmsToReview(item); } }}
+              onKeyDown={(event) => { if (!used && (event.key === "Enter" || event.key === " ")) { setSmsTemplate(null); setSmsToReview(item); } }}
               className={`flex items-center gap-3 rounded-xl border px-3.5 py-3 text-start transition-all ${used ? "opacity-60" : "cursor-pointer hover:-translate-y-0.5"}`}
               style={{ borderColor: used ? "var(--fp-border)" : "var(--fp-accent)", background: "var(--fp-bg)" }}>
               <span className="w-9 h-9 rounded-lg grid place-items-center shrink-0" style={{ background: used ? "color-mix(in srgb, var(--fp-mint) 14%, transparent)" : "var(--fp-bg3)", color: used ? "var(--fp-mint)" : "var(--fp-accent)" }}>
@@ -250,12 +252,29 @@ function SmsTab() {
                 <p className="text-[10.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>{item.parsed.dateISO ? faDate(item.parsed.dateISO) : "بدون تاریخ"} · {used ? "ثبت شد" : "ثبت نشده"}</p>
               </div>
               {used && <button className="icon-btn !w-8 !h-8" title="حذف پیامک ثبت‌شده" onClick={(event) => { event.stopPropagation(); deleteUsedSms(item.id); }}><Trash2 className="w-3.5 h-3.5" /></button>}
-              {!used && <button className="btn btn-mint btn-sm shrink-0" onClick={(event) => { event.stopPropagation(); quickConfirmSms(item); }}>ثبت سریع</button>}
+              {!used && <button className="btn btn-mint btn-sm shrink-0"
+                onClick={(event) => { event.stopPropagation(); setSmsTemplatePick(item); }}
+                onKeyDown={(event) => event.stopPropagation()}>پرکاربرد</button>}
             </div>
           );
         })}
       </div>
-      <TxModal open={!!smsToReview} onClose={() => setSmsToReview(null)} initialSms={smsToReview ?? undefined} />
+      <Modal open={!!smsTemplatePick} onClose={() => setSmsTemplatePick(null)} title="انتخاب تراکنش پرکاربرد">
+        <p className="text-[11.5px] font-bold mb-3" style={{ color: "var(--fp-text3)" }}>
+          {smsTemplatePick ? `${smsTemplatePick.parsed.bankLabel} · ${faMoney(smsTemplatePick.parsed.amountToman)} تومان` : ""}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {state.quick_templates.filter((template) => template.type === smsTemplatePick?.parsed.type).map((template) => (
+            <button key={template.id} className="chip" onClick={() => smsTemplatePick && chooseSmsTemplate(smsTemplatePick, template)}>
+              {template.title}
+            </button>
+          ))}
+        </div>
+        {smsTemplatePick && !state.quick_templates.some((template) => template.type === smsTemplatePick.parsed.type) && (
+          <p className="text-[12px] font-bold leading-6" style={{ color: "var(--fp-text3)" }}>هنوز تراکنش پرکاربردی برای این نوع ندارید؛ از مدیریت یک الگو بسازید.</p>
+        )}
+      </Modal>
+      <TxModal open={!!smsToReview} onClose={() => { setSmsToReview(null); setSmsTemplate(null); }} initialSms={smsToReview ?? undefined} initialTemplate={smsTemplate ?? undefined} />
     </div>
   );
 }

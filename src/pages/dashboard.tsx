@@ -3,13 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownRight, ArrowUpLeft, Bot, CheckCircle2, Coins, Download, Landmark, Lightbulb, MessageSquare, Plus, Receipt, Scan, Sparkles, Wallet,
 } from "lucide-react";
-import { catById, detectSmart, getTags, sumTx, useStore } from "../lib/data";
+import { catById, getTags, sumTx, useStore, type QuickTemplate } from "../lib/data";
 import {
   faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliShort, jalaliToday,
   localISODate, todayISO, uid, useCountUp,
 } from "../lib/utils";
 import { readAccent } from "../lib/themes";
-import { Bar, CatGlyph, hiddenMoney } from "../ui";
+import { Bar, CatGlyph, hiddenMoney, Modal } from "../ui";
 import { Sparkline } from "../widgets";
 import { EyeOff, EyeOn, Head } from "./shared";
 import { loadPendingSms, markSmsUsed, matchAccountByBankName, matchAccountByCard, scanInboxForBankMessages, checkSmsPermissions, openSmsAppSettings, type PendingSmsTransaction } from "../lib/sms";
@@ -18,9 +18,10 @@ import { hasAIConfig } from "../lib/ai";
 import { parseTransactionText, type TransactionDraft } from "../lib/ai-transaction";
 import { detectRecurringExpenses, forecastMonthEndBalance } from "../lib/smart-insights";
 
-export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTransactionDraft, onOpenSettings, onReassignOrphans }: {
+export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuickTemplate, onOpenTransactionDraft, onOpenSettings, onReassignOrphans }: {
   onQuickAdd: () => void;
-  onOpenSmsReview: (pending: PendingSmsTransaction) => void;
+  onOpenSmsReview: (pending: PendingSmsTransaction, template?: QuickTemplate) => void;
+  onOpenQuickTemplate: (template: QuickTemplate) => void;
   onOpenTransactionDraft: (draft: TransactionDraft) => void;
   onOpenSettings: () => void;
   onReassignOrphans: () => void;
@@ -49,6 +50,7 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
   const [hideExp, setHideExp] = useState(false);
   const [hideAcc, setHideAcc] = useState(false);
   const [pendingSms, setPendingSms] = useState<PendingSmsTransaction[]>(() => loadPendingSms());
+  const [smsTemplatePick, setSmsTemplatePick] = useState<PendingSmsTransaction | null>(null);
   const recentSms = [...pendingSms].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5);
 
   useEffect(() => {
@@ -58,46 +60,29 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
     return () => window.removeEventListener("fp-pending-sms-changed", sync);
   }, []);
 
-  const logTemplate = (template: (typeof state.quick_templates)[number]) => {
-    if (!state.accounts.some((account) => account.id === template.accountId)) {
-      toast("warn", "حساب این الگو حذف شده است؛ ابتدا الگو را ویرایش کنید.");
-      return;
-    }
-    mutate((d) => {
-      d.transactions.unshift({
-        id: uid(), date: todayISO(), type: template.type, amount: template.amount,
-        title: template.title, note: template.note, categoryId: template.categoryId,
-        accountId: template.accountId, payMethod: template.payMethod, tag: template.tag,
-        createdAt: Date.now(), source: "app",
-      });
-    }, `تراکنش پرکاربرد «${template.title}» ثبت شد`);
-    toast("ok", `«${template.title}» ثبت شد.`);
-  };
-
-  const quickConfirmSms = (item: PendingSmsTransaction) => {
+  const chooseSmsTemplate = (item: PendingSmsTransaction, template: QuickTemplate) => {
     const account = matchAccountByCard(state.accounts, undefined, item.parsed.accountIdentifier)
       ?? matchAccountByBankName(state.accounts, item.raw, item.parsed.bankLabel);
     if (!account) {
-      onOpenSmsReview(item);
+      setSmsTemplatePick(null);
+      onOpenSmsReview(item, template);
       return;
     }
-    const detected = detectSmart(item.raw, state.categories);
-    const category = state.categories.find((candidate) => candidate.id === detected.categoryId)
-      ?? state.categories.find((candidate) => candidate.name === "متفرقه" && candidate.type === item.parsed.type)
-      ?? state.categories.find((candidate) => candidate.type === item.parsed.type);
-    if (!category) return toast("warn", "دستهٔ مناسب برای ثبت پیامک پیدا نشد.");
+    const category = state.categories.find((candidate) => candidate.id === template.categoryId);
+    if (!category) return toast("warn", "دستهٔ این تراکنش پرکاربرد پیدا نشد؛ ابتدا الگو را ویرایش کنید.");
     const newId = uid();
     mutate((d) => {
       d.transactions.unshift({
-        id: newId, date: todayISO(), type: item.parsed.type, amount: item.parsed.amountToman,
-        title: category.name, note: `ثبت سریع پیامک ${item.parsed.bankLabel}`,
+        id: newId, date: item.parsed.dateISO ?? todayISO(), type: item.parsed.type, amount: item.parsed.amountToman,
+        title: category.name, note: template.title, tag: template.tag,
         categoryId: category.id, accountId: account.id, payMethod: "کارت",
         createdAt: Date.now(), source: "app",
       });
     }, "تراکنش پیامک به‌صورت سریع ثبت شد");
     markSmsUsed(item.id, newId);
     setPendingSms(loadPendingSms());
-    toast("ok", `پیامک ${item.parsed.bankLabel} ثبت سریع شد.`);
+    setSmsTemplatePick(null);
+    toast("ok", `پیامک «${template.title}» ثبت شد.`);
   };
 
   const bal = useCountUp(total);
@@ -175,18 +160,18 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
 
       {state.quick_templates.length > 0 && (
         <section className="card p-4 rise-in" aria-label="تراکنش‌های پرکاربرد">
-          <h2 className="text-[13px] font-black mb-3">تراکنش‌های پرکاربرد</h2>
+          <h2 className="text-[13px] font-black mb-3">پرکاربردها</h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
             {state.quick_templates.map((template) => {
               const category = state.categories.find((item) => item.id === template.categoryId);
               return (
                 <button key={template.id} className="flex items-center gap-2.5 rounded-xl border p-3 text-start transition-all cursor-pointer hover:-translate-y-0.5"
-                  onClick={() => logTemplate(template)}
+                  onClick={() => onOpenQuickTemplate(template)}
                   style={{ borderColor: category?.color ?? "var(--fp-border)", background: "var(--fp-bg)" }}>
                   <CatGlyph icon={category?.icon} color={category?.color} className="w-9 h-9 rounded-lg shrink-0" iconClass="w-4 h-4" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12px] font-black truncate">{template.title}</span>
-                    <span className="block text-[10.5px] font-bold tabular mt-0.5" style={{ color: "var(--fp-text3)" }}>{faMoney(template.amount)} تومان</span>
+                    <span className="block text-[10.5px] font-bold mt-0.5" style={{ color: category?.color ?? "var(--fp-text3)" }}>{category?.name ?? "دسته حذف شده"}</span>
                   </span>
                 </button>
               );
@@ -277,8 +262,8 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
                   <p className="mt-1 text-[10.5px] font-bold line-clamp-2" style={{ color: "var(--fp-text3)" }}>{item.parsed.raw.slice(0, 90)}</p>
                 </button>
                 {item.status !== "used" && (
-                  <button className="btn btn-mint btn-sm shrink-0" onClick={(event) => { event.stopPropagation(); quickConfirmSms(item); }}>
-                    ثبت سریع
+                  <button className="btn btn-mint btn-sm shrink-0" onClick={(event) => { event.stopPropagation(); setSmsTemplatePick(item); }}>
+                    پرکاربرد
                   </button>
                 )}
               </div>
@@ -286,6 +271,22 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
           </div>
         </div>
       )}
+
+      <Modal open={!!smsTemplatePick} onClose={() => setSmsTemplatePick(null)} title="انتخاب تراکنش پرکاربرد">
+        <p className="text-[11.5px] font-bold mb-3" style={{ color: "var(--fp-text3)" }}>
+          {smsTemplatePick ? `${smsTemplatePick.parsed.bankLabel} · ${faMoney(smsTemplatePick.parsed.amountToman)} تومان` : ""}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {state.quick_templates.filter((template) => template.type === smsTemplatePick?.parsed.type).map((template) => (
+            <button key={template.id} className="chip" onClick={() => smsTemplatePick && chooseSmsTemplate(smsTemplatePick, template)}>
+              {template.title}
+            </button>
+          ))}
+        </div>
+        {smsTemplatePick && !state.quick_templates.some((template) => template.type === smsTemplatePick.parsed.type) && (
+          <p className="text-[12px] font-bold leading-6" style={{ color: "var(--fp-text3)" }}>هنوز تراکنش پرکاربردی برای این نوع ندارید؛ از مدیریت یک الگو بسازید.</p>
+        )}
+      </Modal>
 
       <div className="grid md:grid-cols-3 gap-4">
         <StatCard

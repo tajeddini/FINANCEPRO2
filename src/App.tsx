@@ -11,7 +11,7 @@ import {
   isEmptyLedgerState, mergePulledState, sameLedgerContent,
   readSyncStatus, writeSyncStatus, type SyncStatus,
 } from "./lib/cloud";
-import { DataProvider, useStore } from "./lib/data";
+import { DataProvider, useStore, type QuickTemplate } from "./lib/data";
 import { sanitizeStateForExport } from "./lib/backup-sanitize";
 import {
   deleteAccount, getSession, guestLogin, login, logout, onAuthStateChange, signup, type User,
@@ -323,6 +323,7 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
   const [quickAdd, setQuickAdd] = useState(false);
   const [smsReview, setSmsReview] = useState<PendingSmsTransaction | null>(null);
   const [transactionDraft, setTransactionDraft] = useState<TransactionDraft | null>(null);
+  const [presetDraft, setPresetDraft] = useState<QuickTemplate | null>(null);
   const [locked, setLocked] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinErr, setPinErr] = useState(false);
@@ -663,7 +664,8 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
               {page === "dashboard" && (
                 <DashboardPage
                   onQuickAdd={() => setQuickAdd(true)}
-                  onOpenSmsReview={(pending) => setSmsReview(pending)}
+                  onOpenSmsReview={(pending, template) => { setTransactionDraft(null); setSmsReview(pending); setPresetDraft(template ?? null); }}
+                  onOpenQuickTemplate={(template) => { setSmsReview(null); setTransactionDraft(null); setPresetDraft(template); }}
                   onOpenTransactionDraft={(draft) => setTransactionDraft(draft)}
                   onOpenSettings={() => go("settings")}
                   onReassignOrphans={() => {
@@ -704,10 +706,11 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
 
       <UndoBar onBrowse={() => setPage("settings")} />
       <TxModal
-        open={quickAdd || !!smsReview || !!transactionDraft}
-        onClose={() => { setSmsReview(null); setTransactionDraft(null); setQuickAdd(false); }}
+        open={quickAdd || !!smsReview || !!transactionDraft || !!presetDraft}
+        onClose={() => { setSmsReview(null); setTransactionDraft(null); setPresetDraft(null); setQuickAdd(false); }}
         initialSms={smsReview ?? undefined}
         initialTransaction={transactionDraft ?? undefined}
+        initialTemplate={presetDraft ?? undefined}
       />
     </div>
   );

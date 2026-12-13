@@ -1,7 +1,7 @@
 /* ---------- فرم ثبت/ویرایش تراکنش + ماشین‌حساب ---------- */
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Calculator, Check, MessageSquare, Plus, Sparkles, X } from "lucide-react";
-import { catById, detectSmart, getTags, useStore, type ID, type Tx } from "../lib/data";
+import { catById, detectSmart, getTags, useStore, type ID, type QuickTemplate, type Tx } from "../lib/data";
 import { faMoney, faNum, groupInt, inRange, isoToJalali, jalaliMonthRange, todayISO, uid } from "../lib/utils";
 import { getTransactionWarnings } from "../lib/smart-insights";
 import { markSmsUsed, matchAccountByCard, matchAccountByBankName, parseBankSMS, SMS_SAMPLES, type PendingSmsTransaction, type SmsParse } from "../lib/sms";
@@ -16,9 +16,10 @@ const TAG_SUGGEST_KEYWORDS: { tag: string; words: string[] }[] = [
 ];
 
 export default function TxModal({
-  open, onClose, editing, initialSms, initialTransaction,
+  open, onClose, editing, initialSms, initialTransaction, initialTemplate,
 }: {
-  open: boolean; onClose: () => void; editing?: Tx | null; initialSms?: PendingSmsTransaction; initialTransaction?: TransactionDraft;
+  open: boolean; onClose: () => void; editing?: Tx | null; initialSms?: PendingSmsTransaction;
+  initialTransaction?: TransactionDraft; initialTemplate?: QuickTemplate;
 }) {
   const { state, mutate } = useStore();
   const toast = useToast();
@@ -75,7 +76,7 @@ export default function TxModal({
       if (parseResult) {
         setType(parseResult.type);
         setAmount(String(parseResult.amountToman));
-        if (parseResult.dateISO) setDate(parseResult.dateISO);
+        setDate(parseResult.dateISO ?? todayISO());
         const accountMatch =
           matchAccountByCard(state.accounts, undefined, parseResult.accountIdentifier) ??
           matchAccountByBankName(state.accounts, initialSms.raw, parseResult.bankLabel);
@@ -94,9 +95,17 @@ export default function TxModal({
       setTouchedCat(false);
       setAccountId(state.accounts[0]?.id ?? "");
       setCategoryId(state.categories.find((c) => c.type === "expense")?.id ?? "");
+      setSaveTemplate(false);
+    }
+    if (!editing && initialTemplate) {
+      setType(initialTemplate.type);
+      setNote(initialTemplate.title);
+      setCategoryId(initialTemplate.categoryId);
+      setTag(initialTemplate.tag ?? "");
+      setTouchedCat(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing, initialSms, initialTransaction]);
+  }, [open, editing, initialSms, initialTransaction, initialTemplate]);
 
   useEffect(() => {
     if (touchedCat || !open) return;
@@ -131,6 +140,14 @@ export default function TxModal({
     setSmart(v);
     try { localStorage.setItem("fp_smart", v ? "1" : "0"); } catch { /* ignore */ }
     if (v && note.trim()) runDetect(note);
+  };
+
+  const applyTemplate = (template: QuickTemplate) => {
+    setType(template.type);
+    setNote(template.title);
+    setCategoryId(template.categoryId);
+    setTag(template.tag ?? "");
+    setTouchedCat(true);
   };
 
   const budgetCheck = (amt: number, catId: ID, txDate: string, editingId?: ID) => {
@@ -187,16 +204,18 @@ export default function TxModal({
     }
     const newId = uid();
     const linkedDebtId = reimbursable && type === "expense" ? uid() : undefined;
+    const templateTitle = note.trim() || label;
+    const duplicateTemplate = saveTemplate && state.quick_templates.some((template) =>
+      template.title === templateTitle && template.categoryId === categoryId && template.type === type);
     mutate((d) => {
       d.transactions.unshift({
         id: newId, date, type, amount: amt,
         title: label, note: note.trim() || undefined, tag: tag || undefined, categoryId, accountId, payMethod: pay,
         createdAt: Date.now(), source: "app", reimbursable: reimbursable || undefined, linkedDebtId,
       });
-      if (saveTemplate) {
+      if (saveTemplate && !duplicateTemplate) {
         d.quick_templates.push({
-          id: uid(), title: note.trim() || label, amount: amt, type, categoryId, accountId,
-          payMethod: pay, tag: tag || undefined, note: note.trim() || undefined,
+          id: uid(), title: templateTitle, type, categoryId, tag: tag || undefined,
         });
       }
       if (linkedDebtId) {
@@ -210,6 +229,7 @@ export default function TxModal({
     toast("ok", linkedDebtId
       ? `«${label}» به مبلغ ${faMoney(amt)} ثبت شد و طلب از ${reimbursablePerson.trim()} ساخته شد.`
       : `«${label}» به مبلغ ${faMoney(amt)} ثبت شد.`);
+    if (duplicateTemplate) toast("warn", "این تراکنش پرکاربرد از قبل ذخیره شده است.");
     if (type === "expense" && !reimbursable) {
       budgetCheck(amt, categoryId, date);
       if (!tag && getTags(state).length > 0) {
@@ -296,6 +316,15 @@ export default function TxModal({
         </div>
       ) : (
       <>
+      {state.quick_templates.filter((template) => template.type === type).length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {state.quick_templates.filter((template) => template.type === type).map((template) => (
+            <button key={template.id} type="button" className="chip !py-1 !text-[10.5px]" onClick={() => applyTemplate(template)}>
+              {template.title}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex rounded-xl p-1 gap-1 mb-4" style={{ background: "var(--fp-bg)" }}>
         {(["expense", "income"] as const).map((t) => (
           <button key={t} onClick={() => {
