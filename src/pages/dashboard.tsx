@@ -1,11 +1,11 @@
 /* ---------- صفحهٔ داشبورد ---------- */
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowDownRight, ArrowUpLeft, Bot, CheckCircle2, Coins, Download, Landmark, Lightbulb, MessageSquare, Plus, Receipt, Scan, Sparkles, Wallet,
+  ArrowDownRight, ArrowUpLeft, Bot, CheckCircle2, Coins, Download, Landmark, Lightbulb, MessageSquare, Plus, Receipt, RefreshCw, Scan, Sparkles, Wallet,
 } from "lucide-react";
 import { catById, getTags, sumTx, useStore, type QuickTemplate } from "../lib/data";
 import {
-  faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliShort, jalaliToday,
+  daysBetweenISO, faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliShort, jalaliToday,
   localISODate, todayISO, uid, useCountUp,
 } from "../lib/utils";
 import { readAccent } from "../lib/themes";
@@ -44,6 +44,13 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuick
     () => detectRecurringExpenses(state.transactions, state.categories).slice(0, 5),
     [state.transactions, state.categories],
   );
+  const subscriptionAlerts = state.subscriptions
+    .map((subscription) => ({
+      subscription,
+      daysRemaining: daysBetweenISO(todayISO(), subscription.renew),
+    }))
+    .filter(({ daysRemaining }) => daysRemaining <= 3)
+    .sort((a, b) => a.daysRemaining - b.daysRemaining);
 
   const [hideBal, setHideBal] = useState(false);
   const [hideInc, setHideInc] = useState(false);
@@ -157,6 +164,29 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuick
           <Plus className="w-4 h-4" strokeWidth={3} /> ثبت سریع تراکنش
         </button>
       </div>
+
+      {subscriptionAlerts.length > 0 && (
+        <section role="status" className="card p-4 rise-in border"
+          style={{ borderColor: "color-mix(in srgb, var(--fp-coral) 40%, transparent)", background: "color-mix(in srgb, var(--fp-coral) 6%, var(--fp-bg))" }}>
+          <h2 className="text-[13px] font-black flex items-center gap-2 mb-2">
+            <RefreshCw className="w-4 h-4" style={{ color: "var(--fp-coral)" }} /> تمدیدهای نزدیک اشتراک
+          </h2>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {subscriptionAlerts.map(({ subscription, daysRemaining }) => (
+              <div key={subscription.id} className="flex items-center justify-between gap-3 rounded-lg px-3 py-2"
+                style={{ background: "var(--fp-bg)" }}>
+                <div className="min-w-0">
+                  <p className="text-[11.5px] font-black truncate">{subscription.name}</p>
+                  <p className="text-[10px] font-bold mt-0.5" style={{ color: "var(--fp-text3)" }}>{faMoney(subscription.amount)} تومان</p>
+                </div>
+                <span className="text-[10.5px] font-black whitespace-nowrap" style={{ color: daysRemaining <= 0 ? "var(--fp-coral)" : "var(--fp-accent)" }}>
+                  {daysRemaining < 0 ? `${faNum(Math.abs(daysRemaining))} روز گذشته` : daysRemaining === 0 ? "امروز" : `${faNum(daysRemaining)} روز دیگر`}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {state.quick_templates.length > 0 && (
         <section className="card p-4 rise-in" aria-label="تراکنش‌های پرکاربرد">

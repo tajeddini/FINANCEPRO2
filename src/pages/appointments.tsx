@@ -1,10 +1,10 @@
 /* ---------- صفحهٔ قرارها و برنامه‌ها ---------- */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bell, CalendarDays, Clock3, FileDown, Plus, TrendingUp } from "lucide-react";
-import { useStore, type Appointment, type ImportantDate } from "../lib/data";
+import { useStore, type AppState, type Appointment, type ImportantDate } from "../lib/data";
 import {
-  addJalaliMonths, daysBetweenISO, faDate, faNum, faTime, fireNotification, jalaliDateStr, jalaliFirstOffset,
-  jalaliMonthLen, jalaliShort, jalaliToISO, jalaliToday, MONTHS_FA, playChime, todayISO,
+  addJalaliMonths, daysBetweenISO, faDate, faMoney, faNum, faTime, fireNotification, inRange, isoToJalali, jalaliDateStr, jalaliFirstOffset,
+  jalaliMonthLen, jalaliMonthRange, jalaliShort, jalaliToISO, jalaliToday, MONTHS_FA, playChime, todayISO,
   nextAnnualJalaliDate, uid, useNow, WEEKDAYS_MIN,
 } from "../lib/utils";
 import { DeleteBtn, EditBtn, Field, JalaliPicker, MicButton, Modal, TInput, TSelect, useToast } from "../ui";
@@ -12,12 +12,82 @@ import { isNativePlat } from "../lib/native-files";
 import { requestNotificationPermission } from "../lib/reminders";
 import { dl } from "./shared";
 
+type DueKind = "installment" | "cheque" | "debt" | "credit" | "subscription" | "appointment" | "important";
+interface DueCalendarItem { id: string; date: string; title: string; kind: DueKind; amount?: number; detail?: string; }
+
+const DUE_KIND_LABELS: Record<DueKind, string> = {
+  installment: "قسط", cheque: "چک", debt: "بدهی", credit: "طلب",
+  subscription: "اشتراک", appointment: "قرار", important: "تاریخ مهم",
+};
+const DUE_KIND_COLORS: Record<DueKind, string> = {
+  installment: "var(--fp-accent)", cheque: "var(--fp-sky)", debt: "var(--fp-coral)",
+  credit: "var(--fp-mint)", subscription: "#e8b04b", appointment: "var(--fp-text3)", important: "#8f7ae8",
+};
+
+function collectDueCalendarItems(state: AppState, view: { jy: number; jm: number }): DueCalendarItem[] {
+  const monthRange = jalaliMonthRange(view.jy, view.jm);
+  const items: DueCalendarItem[] = [];
+  const add = (item: DueCalendarItem) => { if (inRange(item.date, monthRange)) items.push(item); };
+
+  for (const installment of state.installments) {
+    for (const [index, month] of (installment.schedule ?? []).entries()) {
+      if (!month.paidAt) {
+        add({ id: `installment:${installment.id}:${index}`, date: month.due, title: installment.title, kind: "installment", amount: month.amount });
+      }
+    }
+  }
+  for (const cheque of state.cheques) {
+    if (cheque.status === "pending") {
+      add({
+        id: `cheque:${cheque.id}`, date: cheque.date,
+        title: `${cheque.person} · ${cheque.bank}`, kind: "cheque", amount: cheque.amount,
+        detail: cheque.kind === "in" ? "دریافتی" : "پرداختی",
+      });
+    }
+  }
+  for (const debt of state.debts) {
+    if ((debt.kind === "debt" || debt.kind === "credit") && debt.due && debt.amount - debt.paid > 0) {
+      add({
+        id: `debt:${debt.id}`, date: debt.due, title: debt.person,
+        kind: debt.kind, amount: debt.amount - debt.paid,
+        detail: debt.note,
+      });
+    }
+  }
+  for (const subscription of state.subscriptions) {
+    add({
+      id: `subscription:${subscription.id}`, date: subscription.renew,
+      title: subscription.name, kind: "subscription", amount: subscription.amount,
+    });
+  }
+  for (const appointment of state.appointments) {
+    add({
+      id: `appointment:${appointment.id}`, date: appointment.date, title: appointment.title,
+      kind: "appointment", detail: `${appointment.time}${appointment.done ? " · انجام‌شده" : ""}`,
+    });
+  }
+  for (const importantDate of state.important_dates ?? []) {
+    let date = importantDate.date;
+    if (importantDate.annual) {
+      const original = isoToJalali(importantDate.date);
+      if (original.jm !== view.jm) continue;
+      date = jalaliToISO(view.jy, original.jm, Math.min(original.jd, jalaliMonthLen(view.jy, original.jm)));
+    }
+    add({
+      id: `important:${importantDate.id}`, date, title: importantDate.title, kind: "important",
+      detail: `${importantDateCategoryLabel(importantDate.category)}${importantDate.annual ? " · هر سال" : ""}`,
+    });
+  }
+  return items;
+}
+
 export default function AppointmentsPage() {
   const { state, mutate, trashItem } = useStore();
   const toast = useToast();
   const now = useNow();
   const t = jalaliToday();
   const [view, setView] = useState({ jy: t.jy, jm: t.jm });
+  const [calendarTab, setCalendarTab] = useState<"appointments" | "due">("appointments");
   const [selDay, setSelDay] = useState(todayISO());
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [openForm, setOpenForm] = useState(false);
@@ -42,6 +112,18 @@ export default function AppointmentsPage() {
     .sort((a, b) =>
       Number(a.daysRemaining < 0) - Number(b.daysRemaining < 0) ||
       a.daysRemaining - b.daysRemaining || a.nextDate.localeCompare(b.nextDate));
+  const dueItems = useMemo(() => collectDueCalendarItems(state, view), [state, view]);
+  const dueItemsByDate = useMemo(() => {
+    const grouped = new Map<string, DueCalendarItem[]>();
+    for (const item of dueItems) grouped.set(item.date, [...(grouped.get(item.date) ?? []), item]);
+    return grouped;
+  }, [dueItems]);
+  const selectedDueItems = dueItemsByDate.get(selDay) ?? [];
+  const navigateDueMonth = (amount: number) => {
+    const next = addJalaliMonths(view.jy, view.jm, amount);
+    setView(next);
+    setSelDay(jalaliToISO(next.jy, next.jm, 1));
+  };
 
   return (
     <div className="grid gap-5">
@@ -56,6 +138,14 @@ export default function AppointmentsPage() {
         </div>
         <button className="btn btn-gold" onClick={() => { setEditing(null); setOpenForm(true); }}>
           <Plus className="w-4 h-4" strokeWidth={3} /> قرار جدید
+        </button>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5 rise-in" role="tablist" aria-label="نمای تقویم">
+        <button role="tab" aria-selected={calendarTab === "appointments"} className={`chip ${calendarTab === "appointments" ? "chip-on" : ""}`} onClick={() => setCalendarTab("appointments")}>قرارها</button>
+        <button role="tab" aria-selected={calendarTab === "due"} className={`chip ${calendarTab === "due" ? "chip-on" : ""}`}
+          onClick={() => { setCalendarTab("due"); setView({ jy: t.jy, jm: t.jm }); setSelDay(todayISO()); }}>
+          تقویم سررسیدها
         </button>
       </div>
 
@@ -102,7 +192,7 @@ export default function AppointmentsPage() {
         )}
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-5">
+      {calendarTab === "appointments" && <div className="grid lg:grid-cols-2 gap-5">
         <div className="card p-5 rise-in" style={{ ["--d" as string]: "70ms" }}>
           <div className="flex items-center justify-between mb-4">
             <button className="icon-btn" onClick={() => nav(1)}><ChevL /></button>
@@ -204,7 +294,19 @@ export default function AppointmentsPage() {
           </div>
           <ApptForm open={openForm} onClose={() => { setOpenForm(false); setEditing(null); }} editing={editing} />
         </div>
-      </div>
+      </div>}
+      {calendarTab === "due" && (
+        <DueDateCalendar
+          view={view}
+          today={t}
+          selectedDate={selDay}
+          itemsByDate={dueItemsByDate}
+          selectedItems={selectedDueItems}
+          onNavigate={navigateDueMonth}
+          onToday={() => { setView({ jy: t.jy, jm: t.jm }); setSelDay(todayISO()); }}
+          onSelectDate={setSelDay}
+        />
+      )}
 
       <section className="card p-5 rise-in">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
@@ -246,6 +348,86 @@ export default function AppointmentsPage() {
         onClose={() => { setOpenImportantDateForm(false); setImportantDateEditing(null); }}
       />
     </div>
+  );
+}
+
+function DueDateCalendar({ view, today, selectedDate, itemsByDate, selectedItems, onNavigate, onToday, onSelectDate }: {
+  view: { jy: number; jm: number };
+  today: { jy: number; jm: number };
+  selectedDate: string;
+  itemsByDate: Map<string, DueCalendarItem[]>;
+  selectedItems: DueCalendarItem[];
+  onNavigate: (amount: number) => void;
+  onToday: () => void;
+  onSelectDate: (date: string) => void;
+}) {
+  const len = jalaliMonthLen(view.jy, view.jm);
+  const off = jalaliFirstOffset(view.jy, view.jm);
+  return (
+    <section className="card p-5 rise-in">
+      <div className="flex items-center justify-between mb-4">
+        <button type="button" className="icon-btn" onClick={() => onNavigate(1)} aria-label="ماه بعد"><ChevL /></button>
+        <div className="flex items-center gap-2">
+          <span className="font-display text-lg">{MONTHS_FA[view.jm - 1]} {faNum(view.jy)}</span>
+          {!(view.jy === today.jy && view.jm === today.jm) && (
+            <button type="button" className="chip !py-0.5" onClick={onToday}>امروز</button>
+          )}
+        </div>
+        <button type="button" className="icon-btn" onClick={() => onNavigate(-1)} aria-label="ماه قبل"><ChevR /></button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center mb-1.5">
+        {WEEKDAYS_MIN.map((day) => <span key={day} className="text-[10.5px] font-black py-1" style={{ color: "var(--fp-text3)" }}>{day}</span>)}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {Array.from({ length: off }).map((_, index) => <span key={`due-empty-${index}`} />)}
+        {Array.from({ length: len }).map((_, index) => {
+          const day = index + 1;
+          const iso = jalaliToISO(view.jy, view.jm, day);
+          const dayItems = itemsByDate.get(iso) ?? [];
+          const isSelected = selectedDate === iso;
+          const isToday = iso === todayISO();
+          const kinds = [...new Set(dayItems.map((item) => item.kind))].slice(0, 4);
+          return (
+            <button key={day} type="button" onClick={() => onSelectDate(iso)} aria-label={`${faNum(day)}، ${faNum(dayItems.length)} مورد`}
+              className="relative min-h-12 rounded-lg py-1 text-[12.5px] font-bold tabular cursor-pointer transition-all duration-150 hover:scale-105"
+              style={{
+                background: isSelected ? "var(--fp-accent)" : isToday ? "var(--fp-bg3)" : "transparent",
+                color: isSelected ? "#071b16" : dayItems.length ? "var(--fp-text)" : "var(--fp-text2)",
+                border: isToday && !isSelected ? "1px dashed var(--fp-border2)" : "1px solid transparent",
+              }}>
+              {faNum(day)}
+              {dayItems.length > 0 && (
+                <span className="absolute inset-x-0 bottom-1 flex items-center justify-center gap-[3px]">
+                  {kinds.map((kind) => <i key={kind} className="w-1.5 h-1.5 rounded-full not-italic" style={{ background: isSelected ? "#071b16" : DUE_KIND_COLORS[kind] }} />)}
+                  <span className="text-[8px] font-black leading-none">{faNum(dayItems.length)}</span>
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-5">
+        <p className="text-[12px] font-black mb-2" style={{ color: "var(--fp-text3)" }}>سررسیدهای {faDate(selectedDate)}</p>
+        {selectedItems.length === 0 ? (
+          <p className="text-[12px] font-bold py-4 text-center" style={{ color: "var(--fp-text3)" }}>برای این روز سررسیدی ثبت نشده است.</p>
+        ) : (
+          <div className="grid gap-2">
+            {selectedItems.map((item) => (
+              <div key={item.id} className="flex items-center gap-3 rounded-xl border px-3.5 py-2.5"
+                style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: DUE_KIND_COLORS[item.kind] }} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12px] font-black truncate">{item.title}</p>
+                  {item.detail && <p className="text-[10px] font-bold mt-0.5 truncate" style={{ color: "var(--fp-text3)" }}>{item.detail}</p>}
+                </div>
+                <span className="chip !py-0.5 !text-[10px] shrink-0" style={{ color: DUE_KIND_COLORS[item.kind] }}>{DUE_KIND_LABELS[item.kind]}</span>
+                {item.amount !== undefined && <span className="text-[11.5px] font-black tabular whitespace-nowrap">{faMoney(item.amount)} تومان</span>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 

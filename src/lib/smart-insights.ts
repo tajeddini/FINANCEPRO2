@@ -68,6 +68,7 @@ export function getCategoryMonthlyComparison(
 }
 
 export interface RecurringExpensePattern {
+  title: string;
   categoryId: string;
   categoryName: string;
   amount: number;
@@ -133,6 +134,7 @@ export function detectRecurringExpenses(
     const category = categoriesById.get(last.categoryId);
     if (!category) continue;
     patterns.push({
+      title: (last.note || last.title).trim(),
       categoryId: category.id,
       categoryName: category.name,
       amount: averageAmount,

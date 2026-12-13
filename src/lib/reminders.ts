@@ -2,6 +2,7 @@
    زمان‌بندی اعلان‌ها برای:
      - قرارها: دقیقاً سرِ ساعت (با ترجیح «یادآور صوتی» صفحهٔ قرارها)
      - تاریخ‌های مهم: چند روز قبل، ساعت ۹ صبح (با تکرار سالانهٔ شمسی)
+     - اشتراک‌ها: ۲ روز قبل از تمدید
      - سررسید بدهی‌ها: ۲ روز قبل
      - سررسید اقساط: ۱ روز قبل
      - هشدار بودجه: عبور از ۸۰٪ و ۱۰۰٪ سقف (یک‌بار در ماه برای هر دسته)
@@ -75,6 +76,17 @@ export async function rescheduleReminders(state: AppState): Promise<void> {
         id: hashId(`important:${importantDate.id}:${occurrence}`),
         title: "یادآوری تاریخ مهم",
         body: `${importantDate.title} — ${faDate(occurrence)}`,
+        at,
+      });
+    }
+
+    for (const subscription of state.subscriptions) {
+      const at = atMorning(subscription.renew, 2);
+      if (at.getTime() <= now) continue;
+      notes.push({
+        id: hashId(`subscription:${subscription.id}:${subscription.renew}`),
+        title: "یادآوری تمدید اشتراک",
+        body: `«${subscription.name}» — ${faMoney(subscription.amount)} تومان، تمدید ${faDate(subscription.renew)}`,
         at,
       });
     }
