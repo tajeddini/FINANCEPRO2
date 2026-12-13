@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, Bot, Cloud, Copy, Download, Eye, EyeOff, KeyRound, Lock, Moon, Palette, RefreshCw, RotateCcw, Shield, Sparkles, Sun, Trash2, Upload } from "lucide-react";
 import { migrateLoadedState, useStore, type AppState } from "../lib/data";
-import { copyText, faNum, todayISO } from "../lib/utils";
+import { copyText, faNum, hashPin, todayISO, toEnDigits } from "../lib/utils";
 import type { User } from "../lib/auth";
 import {
   decodeState, effectivePrefs, encodeState, isEmptyLedgerState, mergePulledState, pullFromCloud,
@@ -25,7 +25,7 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
   const p = state.prefs;
   const [syncUrl, setSyncUrl] = useState(p.syncUrl ?? "");
   const [syncKey, setSyncKey] = useState(p.syncKey ?? "");
-  const [pin, setPin] = useState(p.pin ?? "");
+  const [pin, setPin] = useState(p.pin?.startsWith("sha256:") ? "" : (p.pin ?? ""));
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const existingAiUrl = p.aiApiUrl?.replace(/\/+$/, "").replace(/\/chat\/completions$/i, "") ?? "";
@@ -323,11 +323,14 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
         <div className="grid gap-4 mt-4">
           <Field label="پین ورود (۴ تا ۶ رقم)" hint="وقتی فعال باشد، هر بار ورود پین می‌خواهد.">
             <div className="flex gap-2">
-              <TInput dir="ltr" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/[^\d۰-۹]/g, "").slice(0, 6))} placeholder="••••" />
-              <button className="btn btn-ghost btn-sm" onClick={() => {
-                const en = pin.replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
-                mutate((d) => { d.prefs.pin = en || undefined; d.prefs.pinEnabled = en.length >= 4; }, en ? "پین تنظیم شد" : "پین حذف شد");
-                toast("ok", en.length >= 4 ? "پین فعال شد." : "پین حذف شد.");
+              <TInput dir="ltr" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/[^\d۰-۹٠-٩]/g, "").slice(0, 6))} placeholder="••••" />
+              <button className="btn btn-ghost btn-sm" onClick={async () => {
+                const en = toEnDigits(pin);
+                if (en && en.length < 4) return toast("warn", "پین باید ۴ تا ۶ رقم باشد.");
+                const hashedPin = en ? await hashPin(en) : undefined;
+                mutate((d) => { d.prefs.pin = hashedPin; d.prefs.pinEnabled = !!hashedPin; }, en ? "پین تنظیم شد" : "پین حذف شد");
+                setPin("");
+                toast("ok", hashedPin ? "پین فعال شد." : "پین حذف شد.");
               }}>ذخیرهٔ پین</button>
             </div>
           </Field>

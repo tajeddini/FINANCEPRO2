@@ -13,6 +13,23 @@ export const toEnDigits = (s: string): string =>
 
 export const enDigits = toEnDigits;
 
+export async function hashPin(pin: string): Promise<string> {
+  const normalized = toEnDigits(pin);
+  const bytes = new TextEncoder().encode(normalized);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `sha256:${hex}`;
+}
+
+export async function verifyPin(input: string, stored?: string): Promise<boolean> {
+  if (!stored) return false;
+  const normalized = toEnDigits(input);
+  if (stored.startsWith("sha256:")) {
+    return await hashPin(normalized) === stored;
+  }
+  return normalized === toEnDigits(stored);
+}
+
 export const faNum = (v: number | string): string =>
   String(v).replace(/\d/g, (d) => FA_DIGITS[Number(d)]);
 
@@ -199,7 +216,7 @@ export function periodRange(key: PeriodKey): { from: string; to: string } {
 export function calcEMI(principal: number, annualPct: number, months: number) {
   if (months <= 0 || principal <= 0) return { monthly: 0, total: 0, interest: 0 };
   const r = annualPct / 100 / 12;
-  if (r === 0) return { monthly: Math.round(principal / months), total: principal, interest: 0 };
+  if (r <= 0) return { monthly: Math.round(principal / months), total: principal, interest: 0 };
   const monthly = (principal * r) / (1 - Math.pow(1 + r, -months));
   return {
     monthly: Math.round(monthly),

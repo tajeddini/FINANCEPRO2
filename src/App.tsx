@@ -16,7 +16,7 @@ import { sanitizeStateForExport } from "./lib/backup-sanitize";
 import {
   deleteAccount, getSession, guestLogin, login, logout, onAuthStateChange, signup, type User,
 } from "./lib/auth";
-import { faNum, faTime, fireNotification, jalaliDateStr, localISODate, playChime, relTime, todayISO, useNow } from "./lib/utils";
+import { faNum, faTime, fireNotification, hashPin, jalaliDateStr, localISODate, playChime, relTime, toEnDigits, todayISO, useNow, verifyPin } from "./lib/utils";
 import { ToastProvider, useToast, TInput, Field } from "./ui";
 import { GlobalSearch } from "./components/global-search";
 import { rescheduleReminders } from "./lib/reminders";
@@ -530,9 +530,14 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
     state.appointments,
   ]);
 
-  const tryPin = () => {
-    const en = pinInput.replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
-    if (en === state.prefs.pin) {
+  const tryPin = async () => {
+    const en = toEnDigits(pinInput);
+    const ok = await verifyPin(en, state.prefs.pin);
+    if (ok) {
+      if (state.prefs.pin && !state.prefs.pin.startsWith("sha256:")) {
+        const hashedPin = await hashPin(en);
+        mutate((d) => { d.prefs.pin = hashedPin; });
+      }
       setLocked(false); setPinInput("");
     } else {
       setPinErr(true); setPinInput("");
@@ -550,7 +555,7 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
           <p className="text-[11.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>برای باز کردن دفترکل، پین را وارد کنید</p>
           <TInput
             dir="ltr" type="password" inputMode="numeric" className="text-center !text-xl !tracking-[0.5em] mt-5"
-            value={pinInput} onChange={(e) => setPinInput(e.target.value.replace(/[^\d۰-۹]/g, "").slice(0, 6))}
+            value={pinInput} onChange={(e) => setPinInput(e.target.value.replace(/[^\d۰-۹٠-٩]/g, "").slice(0, 6))}
             onKeyDown={(e) => e.key === "Enter" && tryPin()} autoFocus
           />
           <button className="btn btn-gold w-full mt-4" onClick={tryPin}>باز کردن</button>

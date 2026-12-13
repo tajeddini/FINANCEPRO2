@@ -2,7 +2,7 @@
    کش آفلاین + نمایش اعلان‌ها در پس‌زمینه
    ⚠️ بعد از هر تغییر مهم در فایل‌های JS/CSS، شمارهٔ نسخه را بالا ببرید
    تا کش قدیمی پاک شود و کاربران نسخهٔ تازه را بگیرند. */
-const CACHE = "financepro-v4";
+const CACHE = "financepro-v5";
 const PRECACHE = [".", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", (e) => {
@@ -42,17 +42,18 @@ self.addEventListener("fetch", (e) => {
   }
 
   e.respondWith(
-    caches.match(req).then(
-      (hit) =>
-        hit ||
-        fetch(req).then((res) => {
+    caches.match(req).then((cached) => {
+      const network = fetch(req)
+        .then((res) => {
           if (res.ok) {
             const copy = res.clone();
             caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
           }
           return res;
         })
-    )
+        .catch(() => cached || new Response("", { status: 503, statusText: "Offline" }));
+      return cached || network;
+    })
   );
 });
 

@@ -6,9 +6,9 @@ const envFile = resolve(process.cwd(), ".env.local");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL;
-const apiKey = process.env.VITE_SUPABASE_ANON_KEY;
+const apiKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
 if (!supabaseUrl || !apiKey) {
-  throw new Error("Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.local or the environment.");
+  throw new Error("Set VITE_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY or VITE_SUPABASE_ANON_KEY in .env.local or the environment.");
 }
 
 const tables = [
