@@ -63,7 +63,13 @@ export function effectivePrefs(p: Prefs): Prefs {
 /* ===== کد انتقال (آفلاین، بین مرورگرها) ===== */
 export const encodeState = (s: AppState): string => {
   try {
-    return btoa(unescape(encodeURIComponent(JSON.stringify(s))));
+    const bytes = new TextEncoder().encode(JSON.stringify(s));
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
   } catch {
     return "";
   }
@@ -71,7 +77,10 @@ export const encodeState = (s: AppState): string => {
 
 export const decodeState = (code: string): AppState | null => {
   try {
-    const json = decodeURIComponent(escape(atob(code.trim().replace(/\s+/g, ""))));
+    const binary = atob(code.trim().replace(/\s+/g, ""));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const json = new TextDecoder().decode(bytes);
     const d = JSON.parse(json) as AppState;
     if (!Array.isArray(d.transactions) || !Array.isArray(d.accounts) || !d.prefs) return null;
     return d;

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Calculator, Check, MessageSquare, Plus, Sparkles, X } from "lucide-react";
 import { catById, detectSmart, getTags, useStore, type ID, type Tx } from "../lib/data";
-import { faMoney, faNum, groupInt, inRange, jalaliMonthRange, jalaliToday, todayISO, uid } from "../lib/utils";
+import { faMoney, faNum, groupInt, inRange, isoToJalali, jalaliMonthRange, todayISO, uid } from "../lib/utils";
 import { getTransactionWarnings } from "../lib/smart-insights";
 import { markSmsUsed, matchAccountByCard, matchAccountByBankName, parseBankSMS, SMS_SAMPLES, type PendingSmsTransaction, type SmsParse } from "../lib/sms";
 import { AmountInput, Field, JalaliPicker, MicButton, Modal, TInput, TSelect, useToast } from "../ui";
@@ -129,13 +129,14 @@ export default function TxModal({
     if (v && note.trim()) runDetect(note);
   };
 
-  const budgetCheck = (amt: number, catId: ID) => {
+  const budgetCheck = (amt: number, catId: ID, txDate: string, editingId?: ID) => {
     const b = state.budgets.find((x) => x.categoryId === catId);
     if (!b || b.limit <= 0) return;
-    const j = jalaliToday();
+    const j = isoToJalali(txDate);
     const mr = jalaliMonthRange(j.jy, j.jm);
+    if (!inRange(txDate, mr)) return;
     const before = state.transactions
-      .filter((x) => x.categoryId === catId && x.type === "expense" && !x.reimbursable && inRange(x.date, mr))
+      .filter((x) => x.id !== editingId && x.categoryId === catId && x.type === "expense" && !x.reimbursable && inRange(x.date, mr))
       .reduce((a, x) => a + x.amount, 0);
     const after = before + amt;
     const catName = state.categories.find((c) => c.id === catId)?.name ?? "دسته";
@@ -166,10 +167,14 @@ export default function TxModal({
     if (editing) {
       mutate((d) => {
         const t = d.transactions.find((x) => x.id === editing.id);
-        if (t) Object.assign(t, { title: label, note: note.trim() || undefined, tag: tag || undefined, amount: amt, type, categoryId, accountId, date, payMethod: pay, reimbursable });
+        if (t) Object.assign(t, {
+          title: label, note: note.trim() || undefined, tag: tag || undefined, amount: amt,
+          type, categoryId, accountId, date, payMethod: pay,
+          reimbursable: type === "expense" && reimbursable ? true : undefined,
+        });
       }, `تراکنش «${label}» ویرایش شد`);
       toast("ok", "تراکنش ویرایش شد.");
-      if (type === "expense" && !reimbursable) budgetCheck(amt, categoryId);
+      if (type === "expense" && !reimbursable) budgetCheck(amt, categoryId, date, editing.id);
       handleClose();
       return;
     }
@@ -196,7 +201,7 @@ export default function TxModal({
       ? `«${label}» به مبلغ ${faMoney(amt)} ثبت شد و طلب از ${reimbursablePerson.trim()} ساخته شد.`
       : `«${label}» به مبلغ ${faMoney(amt)} ثبت شد.`);
     if (type === "expense" && !reimbursable) {
-      budgetCheck(amt, categoryId);
+      budgetCheck(amt, categoryId, date);
       if (!tag && getTags(state).length > 0) {
         setSuggestTxId(newId);
         setSuggestCat(label);

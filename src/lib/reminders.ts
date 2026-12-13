@@ -119,21 +119,10 @@ export async function rescheduleReminders(state: AppState): Promise<void> {
     }
   }
 
-  /* چیزی برای زمان‌بندی نیست — اجازه هم درخواست نکن */
-  if (notes.length === 0) return;
-
   try {
     const { LocalNotifications } = await import("@capacitor/local-notifications");
 
-    /* اجازهٔ اعلان (اندروید ۱۳+ / API 33) — فقط یک‌بار در هر نشست */
-    if (!permissionAsked) {
-      permissionAsked = true;
-      try {
-        await LocalNotifications.requestPermissions();
-      } catch { /* کاربر رد کرد — اعلان‌ها بی‌صدا می‌مانند */ }
-    }
-
-    /* لغو اعلان‌های قبلی */
+    /* اعلان‌های قبلی را همیشه لغو کن، حتی اگر مجموعهٔ جدید خالی باشد */
     try {
       const pending = await LocalNotifications.getPending();
       if (pending.notifications.length) {
@@ -142,6 +131,17 @@ export async function rescheduleReminders(state: AppState): Promise<void> {
         });
       }
     } catch { /* ignore */ }
+
+    /* چیزی برای زمان‌بندی نیست — اجازه هم درخواست نکن */
+    if (notes.length === 0) return;
+
+    /* اجازهٔ اعلان (اندروید ۱۳+ / API 33) — فقط یک‌بار در هر نشست */
+    if (!permissionAsked) {
+      permissionAsked = true;
+      try {
+        await LocalNotifications.requestPermissions();
+      } catch { /* کاربر رد کرد — اعلان‌ها بی‌صدا می‌مانند */ }
+    }
 
     const toPayload = (idle: boolean) =>
       notes.map((n) => ({

@@ -119,7 +119,7 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
   };
 
   const makeTransferCode = () => {
-    setTransferCode(encodeState(state));
+    setTransferCode(encodeState(sanitizeStateForExport(state)));
     toast("ok", "کد انتقال ساخته شد — آن را در مرورگر دیگر وارد کنید.");
   };
 

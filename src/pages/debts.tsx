@@ -241,6 +241,8 @@ export default function DebtsPage() {
           <button className="btn btn-mint" onClick={() => {
             const v = Math.min(Number(payAmt) || 0, payFor?.remaining ?? 0);
             if (v <= 0) return toast("warn", "مبلغ معتبر نیست.");
+            const targetAccountId = payAcc || state.accounts[0]?.id;
+            if (!targetAccountId) return toast("warn", "لطفاً ابتدا یک حساب بسازید.");
             const isDebt = payFor?.kind === "debt";
             mutate((d) => {
               const x = d.debts.find((y) => y.id === payFor!.id);
@@ -252,7 +254,7 @@ export default function DebtsPage() {
                 type: isDebt ? "expense" : "income", amount: v,
                 title: isDebt ? `پرداخت بدهی به ${payFor?.person}` : `دریافت طلب از ${payFor?.person}`,
                 note: "تسویهٔ بدهی/طلب",
-                categoryId: cat?.id ?? "", accountId: payAcc || d.accounts[0]?.id || "",
+                categoryId: cat?.id ?? "", accountId: targetAccountId,
                 payMethod: "کارت", createdAt: Date.now(), source: "app",
                 reimbursable: linkedReimbursement || undefined,
                 linkedDebtId: linkedReimbursement ? x?.id : undefined,
