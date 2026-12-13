@@ -34,6 +34,39 @@ export function forecastMonthEndBalance(state: AppState): MonthEndForecast {
   return { balance, dailyExpense, projectedExpense, recurringIncome, daysRemaining };
 }
 
+export interface CategoryMonthlyComparison {
+  categoryId: string;
+  current: number;
+  previous: number;
+  deltaAmount: number;
+  deltaPct: number;
+}
+
+export function getCategoryMonthlyComparison(
+  transactions: Tx[],
+  categories: Category[],
+): CategoryMonthlyComparison[] {
+  const today = jalaliToday();
+  const currentMonth = addJalaliMonths(today.jy, today.jm, 0);
+  const previousMonth = addJalaliMonths(today.jy, today.jm, -1);
+  const currentRange = jalaliMonthRange(currentMonth.jy, currentMonth.jm);
+  const previousRange = jalaliMonthRange(previousMonth.jy, previousMonth.jm);
+  return categories
+    .filter((category) => category.type === "expense")
+    .map((category) => {
+      const sumForRange = (range: { from: string; to: string }) =>
+        transactions
+          .filter((tx) => tx.type === "expense" && !tx.reimbursable
+            && tx.categoryId === category.id && inRange(tx.date, range))
+          .reduce((sum, tx) => sum + tx.amount, 0);
+      const current = sumForRange(currentRange);
+      const previous = sumForRange(previousRange);
+      const deltaAmount = current - previous;
+      const deltaPct = previous > 0 ? Math.round((deltaAmount / previous) * 100) : 0;
+      return { categoryId: category.id, current, previous, deltaAmount, deltaPct };
+    });
+}
+
 export interface RecurringExpensePattern {
   categoryId: string;
   categoryName: string;

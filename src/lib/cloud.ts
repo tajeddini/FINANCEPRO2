@@ -95,7 +95,7 @@ export function isEmptyLedgerState(s: AppState): boolean {
     s.transactions, s.transfers, s.debts, s.installments, s.budgets, s.recurring,
     s.savings_goals, s.appointments, s.notes, s.cheques, s.splits, s.challenges,
     s.currencies, s.assets, s.subscriptions, s.activity_logs, s.telegram_users,
-    s.trash, s.tombstones,
+    s.quick_templates ?? [], s.trash, s.tombstones,
   ];
   if (meaningfulCollections.some((items) => Array.isArray(items) && items.length > 0)) return false;
 
@@ -409,7 +409,7 @@ const ledgerFingerprint = (s: AppState): string =>
     s.transactions, s.transfers, s.accounts, s.categories, s.tags, s.debts,
     s.installments, s.budgets, s.payment_methods, s.recurring, s.savings_goals,
     s.appointments, s.notes, s.cheques, s.splits, s.challenges, s.currencies,
-    s.assets, s.subscriptions, s.tombstones ?? [],
+    s.assets, s.subscriptions, s.quick_templates ?? [], s.tombstones ?? [],
   ]);
 
 export const sameLedgerContent = (a: AppState, b: AppState): boolean =>

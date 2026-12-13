@@ -2,14 +2,14 @@
 import { useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpLeft, Banknote, Check, Plus, QrCode, Repeat, Scale } from "lucide-react";
 import { accById, buildSchedule, useStore, type ID, type Installment } from "../lib/data";
-import { calcEMI, faDate, faMoney, faNum, jalaliShort, todayISO, uid } from "../lib/utils";
+import { calcEMI, faDate, faMoney, faNum, jalaliShort, todayISO, toEnDigits, uid } from "../lib/utils";
 import { AmountInput, Bar, DeleteBtn, EditBtn, Empty, Field, JalaliPicker, Modal, TInput, TSelect, useToast } from "../ui";
 import { Head } from "./shared";
 
 export default function DebtsPage() {
   const { state, mutate, trashItem } = useStore();
   const toast = useToast();
-  const [tab, setTab] = useState<"debt" | "credit" | "custody" | "inst">("debt");
+  const [tab, setTab] = useState<"debt" | "credit" | "custody" | "inst" | "split">("debt");
   const [adding, setAdding] = useState(false);
   const [payFor, setPayFor] = useState<{ id: string; person: string; remaining: number; kind: "debt" | "credit" } | null>(null);
   const [payAmt, setPayAmt] = useState("");
@@ -20,6 +20,7 @@ export default function DebtsPage() {
   const [payInst, setPayInst] = useState<{ inst: Installment; idx: number } | null>(null);
   const [payInstAcc, setPayInstAcc] = useState("");
   const [loan, setLoan] = useState({ p: "10000000", r: "18", n: "12" });
+  const [splitForm, setSplitForm] = useState<{ title: string; total: string; people: string; shares: string } | null>(null);
 
   const emi = useMemo(() => calcEMI(Number(loan.p) || 0, Number(loan.r) || 0, Number(loan.n) || 0), [loan]);
 
@@ -87,11 +88,46 @@ export default function DebtsPage() {
     toast("ok", `قسط ${faNum(idx + 1)} از «${accName}» پرداخت و به‌عنوان تراکنش ثبت شد.`);
   };
 
+  const saveSplit = () => {
+    if (!splitForm) return;
+    const title = splitForm.title.trim();
+    const total = Number(splitForm.total) || 0;
+    const people = splitForm.people.split(/[,،\n]/).map((person) => person.trim()).filter(Boolean);
+    if (!title) return toast("warn", "عنوان تقسیم را وارد کنید.");
+    if (total <= 0) return toast("warn", "مبلغ کل باید بزرگ‌تر از صفر باشد.");
+    if (people.length === 0) return toast("warn", "حداقل یک نفر را وارد کنید.");
+    const uniquePeople = [...new Set(people)];
+    const manualShares = splitForm.shares.split(/[,،\n]/).map((share) => Number(toEnDigits(share.trim())) || 0).filter((share) => share > 0);
+    let shares: number[];
+    if (manualShares.length > 0) {
+      if (manualShares.length !== uniquePeople.length) return toast("warn", "تعداد سهم‌ها باید با تعداد افراد برابر باشد.");
+      if (manualShares.reduce((sum, share) => sum + share, 0) !== total) return toast("warn", "جمع سهم‌ها باید برابر مبلغ کل باشد.");
+      shares = manualShares;
+    } else {
+      const base = Math.floor(total / uniquePeople.length);
+      shares = uniquePeople.map((_, index) => index === uniquePeople.length - 1 ? total - base * (uniquePeople.length - 1) : base);
+    }
+    const splitId = uid();
+    mutate((d) => {
+      const members = uniquePeople.map((name, index) => {
+        const debtId = uid();
+        d.debts.push({
+          id: debtId, kind: "credit", person: name, amount: shares[index], paid: 0,
+          note: `سهم از تقسیم «${title}»`,
+        });
+        return { name, share: shares[index], debtId };
+      });
+      d.splits.push({ id: splitId, title, total, parts: uniquePeople.length, date: todayISO(), members });
+    }, `تقسیم «${title}» ثبت شد`);
+    toast("ok", "تقسیم دنگ ثبت شد و برای هر نفر طلب ساخته شد.");
+    setSplitForm(null);
+  };
+
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rise-in">
         <h1 className="font-display text-3xl md:text-4xl">بدهی‌ها و اقساط</h1>
-        {tab !== "inst" && (
+        {tab !== "inst" && tab !== "split" && (
           <button className="btn btn-gold btn-sm" onClick={() => setAdding(true)}>
             <Plus className="w-4 h-4" strokeWidth={3} /> {tab === "debt" ? "بدهی جدید" : tab === "credit" ? "طلب جدید" : "ثبت امانت"}
           </button>
@@ -104,12 +140,47 @@ export default function DebtsPage() {
           ["credit", "طلب‌ها"],
           ["custody", "امانت‌ها"],
           ["inst", "اقساط"],
+          ["split", "تقسیم دنگ"],
         ] as const).map(([k, label]) => (
           <button key={k} className={`chip ${tab === k ? "chip-on" : ""}`} onClick={() => setTab(k)}>{label}</button>
         ))}
       </div>
 
-      {tab !== "inst" ? (
+      {tab === "split" ? (
+        <div className="grid gap-3">
+          <div className="flex justify-end">
+            <button className="btn btn-gold btn-sm" onClick={() => setSplitForm({ title: "", total: "", people: "", shares: "" })}>
+              <Plus className="w-4 h-4" /> تقسیم جدید
+            </button>
+          </div>
+          {state.splits.length === 0 && <div className="card p-5"><Empty text="تقسیم دنگی ثبت نشده." /></div>}
+          {state.splits.map((split) => (
+            <div key={split.id} className="card p-4 rise-in">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-[14px] font-black">{split.title}</p>
+                <p className="text-[13px] font-black tabular" style={{ color: "var(--fp-accent)" }}>{faMoney(split.total)} تومان</p>
+              </div>
+              <div className="grid gap-2 mt-3">
+                {(split.members ?? []).map((member, index) => {
+                  const debt = member.debtId ? state.debts.find((item) => item.id === member.debtId) : undefined;
+                  const remaining = debt ? Math.max(0, debt.amount - debt.paid) : member.share;
+                  return (
+                    <div key={`${member.name}-${index}`} className="flex items-center justify-between gap-3 rounded-lg px-3 py-2" style={{ background: "var(--fp-bg)" }}>
+                      <span className="text-[12px] font-black">{member.name}</span>
+                      <span className="text-[11.5px] font-black tabular" style={{ color: remaining <= 0 ? "var(--fp-mint)" : "var(--fp-coral)" }}>
+                        {remaining <= 0 ? "تسویه شد" : `${faMoney(remaining)} از ${faMoney(member.share)} تومان`}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex justify-end mt-3">
+                <DeleteBtn onClick={() => { trashItem("splits", split.id, split.title); toast("warn", "تقسیم دنگ حذف شد."); }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : tab !== "inst" ? (
         <div className="grid gap-3">
           {tab === "custody" && (
             <div className="card p-4 border rise-in" style={{ borderColor: "color-mix(in srgb, var(--fp-accent) 45%, transparent)", background: "color-mix(in srgb, var(--fp-accent) 7%, transparent)" }}>
@@ -219,8 +290,27 @@ export default function DebtsPage() {
         </div>
       )}
 
-      {adding && tab !== "inst" && (
+      {adding && tab !== "inst" && tab !== "split" && (
         <AddDebtForm kind={tab} onDone={() => setAdding(false)} />
+      )}
+
+      {splitForm && (
+        <Modal open onClose={() => setSplitForm(null)} title="تقسیم دنگ جدید">
+          <div className="grid gap-3.5">
+            <Field label="عنوان"><TInput value={splitForm.title} onChange={(event) => setSplitForm({ ...splitForm, title: event.target.value })} placeholder="مثلاً: شام جمعی" /></Field>
+            <Field label="مبلغ کل (تومان)"><AmountInput value={splitForm.total} onChange={(value) => setSplitForm({ ...splitForm, total: value })} /></Field>
+            <Field label="نام افراد (هر نفر در سطر یا جدا با کاما)">
+              <TInput value={splitForm.people} onChange={(event) => setSplitForm({ ...splitForm, people: event.target.value })} placeholder="علی، مریم، رضا" />
+            </Field>
+            <Field label="سهم‌ها به‌صورت دستی (اختیاری، جدا با کاما)">
+              <TInput dir="ltr" value={splitForm.shares} onChange={(event) => setSplitForm({ ...splitForm, shares: event.target.value })} placeholder="خالی بگذار تا به‌طور مساوی تقسیم شود" />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <button className="btn btn-ghost" onClick={() => setSplitForm(null)}>انصراف</button>
+              <button className="btn btn-mint" onClick={saveSplit}>ثبت تقسیم</button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       <Modal open={!!payFor} onClose={() => setPayFor(null)} title={`${payFor?.kind === "debt" ? "پرداخت به" : "دریافت از"} ${payFor?.person ?? ""}`}>

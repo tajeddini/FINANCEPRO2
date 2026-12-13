@@ -1,9 +1,9 @@
 /* ---------- صفحهٔ مدیریت (حساب‌ها، دسته‌ها، برچسب‌ها، بودجه‌ها، اهداف، دوره‌ای، روش پرداخت) ---------- */
 import { useEffect, useRef, useState } from "react";
 import { Bell, CheckCircle2, Plus, Repeat, Target, Trash2, Upload, Wallet } from "lucide-react";
-import { clearData, getReferences, getTags, sampleFill, trashInDraft, useStore } from "../lib/data";
+import { clearData, detectSmart, getReferences, getTags, sampleFill, trashInDraft, useStore, type QuickTemplate } from "../lib/data";
 import { faDate, faMoney, faNum, inRange, jalaliMonthRange, jalaliToday, todayISO, uid } from "../lib/utils";
-import { checkSmsPermissions, loadPendingSms, openSmsAppSettings, removeUsedSms, scanInboxForBankMessages, type PendingSmsTransaction } from "../lib/sms";
+import { checkSmsPermissions, loadPendingSms, markSmsUsed, matchAccountByBankName, matchAccountByCard, openSmsAppSettings, removeUsedSms, scanInboxForBankMessages, type PendingSmsTransaction } from "../lib/sms";
 import { AmountInput, Bar, CatGlyph, CATEGORY_ICONS, CATEGORY_ICON_LABELS, Confirm, DeleteBtn, EditBtn, Empty, Field, JalaliPicker, Modal, PeriodFilter, TInput, TSelect, usePeriod, useToast } from "../ui";
 import TxModal from "./tx-modal";
 
@@ -20,7 +20,7 @@ export default function ManagePage({ orphanReassignRequest = 0 }: { orphanReassi
   const tabs = [
     ["accounts", "حساب‌ها"], ["categories", "دسته‌ها"], ["tags", "برچسب‌ها"], ["budgets", "بودجه‌ها"],
     ["goals", "اهداف"], ["recurring", "دوره‌ای"], ["methods", "روش پرداخت"],
-    ["sms", "پیامک‌ها"],
+    ["templates", "تراکنش‌های پرکاربرد"], ["sms", "پیامک‌ها"],
   ] as const;
 
   return (
@@ -51,6 +51,7 @@ export default function ManagePage({ orphanReassignRequest = 0 }: { orphanReassi
       {tab === "recurring" && <RecurringTab />}
       {tab === "methods" && <MethodsTab />}
       {tab === "sms" && <SmsTab />}
+      {tab === "templates" && <QuickTemplatesTab />}
 
       <Confirm
         open={confirmClear}
@@ -74,6 +75,84 @@ export default function ManagePage({ orphanReassignRequest = 0 }: { orphanReassi
         desc="چند ماه تراکنش، بدهی، بودجه، هدف، قرار و یادداشت نمونه اضافه می‌شود تا برنامه را پر ببینید. مطمئن هستید؟"
         yesLabel="بله، اضافه شود"
       />
+    </div>
+  );
+}
+
+function QuickTemplatesTab() {
+  const { state, mutate, trashItem } = useStore();
+  const toast = useToast();
+  const [form, setForm] = useState<QuickTemplate | null>(null);
+
+  const save = () => {
+    if (!form) return;
+    if (!form.title.trim()) return toast("warn", "عنوان را وارد کنید.");
+    if (form.amount <= 0) return toast("warn", "مبلغ باید بزرگ‌تر از صفر باشد.");
+    if (!form.categoryId || !form.accountId) return toast("warn", "حساب و دسته را انتخاب کنید.");
+    mutate((d) => {
+      const existing = d.quick_templates.find((item) => item.id === form.id);
+      if (existing) Object.assign(existing, { ...form, title: form.title.trim() });
+      else d.quick_templates.push({ ...form, id: uid(), title: form.title.trim() });
+    }, form.id ? "الگوی تراکنش ویرایش شد" : "الگوی تراکنش اضافه شد");
+    toast("ok", form.id ? "الگوی تراکنش ویرایش شد." : "تراکنش پرکاربرد ساخته شد.");
+    setForm(null);
+  };
+
+  return (
+    <div className="grid gap-3">
+      <div className="flex justify-end">
+        <button className="btn btn-gold btn-sm" onClick={() => setForm({
+          id: "", title: "", amount: 0, type: "expense",
+          categoryId: state.categories.find((category) => category.type === "expense")?.id ?? "",
+          accountId: state.accounts[0]?.id ?? "", payMethod: "کارت",
+        })}><Plus className="w-4 h-4" /> الگوی جدید</button>
+      </div>
+      {state.quick_templates.length === 0 && <div className="card p-5"><Empty text="تراکنش پرکاربردی ثبت نشده." /></div>}
+      {state.quick_templates.map((item) => {
+        const category = state.categories.find((category) => category.id === item.categoryId);
+        return (
+          <div key={item.id} className="card p-4 flex flex-wrap items-center gap-3 rise-in">
+            <CatGlyph icon={category?.icon} color={category?.color} className="w-10 h-10 rounded-xl shrink-0" iconClass="w-5 h-5" />
+            <div className="flex-1 min-w-0 basis-40">
+              <p className="text-[13px] font-black truncate">{item.title}</p>
+              <p className="text-[10.5px] font-bold mt-0.5" style={{ color: "var(--fp-text3)" }}>{category?.name ?? "بدون دسته"} · {item.type === "income" ? "درآمد" : "هزینه"}</p>
+            </div>
+            <p className="text-[13px] font-black tabular shrink-0">{faMoney(item.amount)} تومان</p>
+            <span className="flex gap-1.5 shrink-0">
+              <EditBtn onClick={() => setForm({ ...item })} />
+              <DeleteBtn onClick={() => { trashItem("quick_templates", item.id, item.title); toast("warn", "الگوی تراکنش حذف شد."); }} />
+            </span>
+          </div>
+        );
+      })}
+      {form && (
+        <Modal open onClose={() => setForm(null)} title={form.id ? "ویرایش تراکنش پرکاربرد" : "تراکنش پرکاربرد جدید"}>
+          <div className="grid gap-3.5">
+            <Field label="عنوان"><TInput value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></Field>
+            <Field label="مبلغ (تومان)"><AmountInput value={String(form.amount || "")} onChange={(value) => setForm({ ...form, amount: Number(value) || 0 })} /></Field>
+            <Field label="نوع">
+              <TSelect value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value as "income" | "expense", categoryId: state.categories.find((category) => category.type === event.target.value)?.id ?? "" })}>
+                <option value="expense">هزینه</option><option value="income">درآمد</option>
+              </TSelect>
+            </Field>
+            <Field label="دسته">
+              <TSelect value={form.categoryId} onChange={(event) => setForm({ ...form, categoryId: event.target.value })}>
+                {state.categories.filter((category) => category.type === form.type).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+              </TSelect>
+            </Field>
+            <Field label="حساب">
+              <TSelect value={form.accountId} onChange={(event) => setForm({ ...form, accountId: event.target.value })}>
+                {state.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </TSelect>
+            </Field>
+            <Field label="روش پرداخت"><TInput value={form.payMethod ?? ""} onChange={(event) => setForm({ ...form, payMethod: event.target.value })} /></Field>
+            <div className="flex justify-end gap-2">
+              <button className="btn btn-ghost" onClick={() => setForm(null)}>انصراف</button>
+              <button className="btn btn-gold" onClick={save}>ذخیره</button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -113,6 +192,32 @@ function SmsTab() {
     toast("ok", "پیامک ثبت‌شده حذف شد.");
   };
 
+  const quickConfirmSms = (item: PendingSmsTransaction) => {
+    const account = matchAccountByCard(state.accounts, undefined, item.parsed.accountIdentifier)
+      ?? matchAccountByBankName(state.accounts, item.raw, item.parsed.bankLabel);
+    if (!account) {
+      setSmsToReview(item);
+      return;
+    }
+    const detected = detectSmart(item.raw, state.categories);
+    const category = state.categories.find((candidate) => candidate.id === detected.categoryId)
+      ?? state.categories.find((candidate) => candidate.name === "متفرقه" && candidate.type === item.parsed.type)
+      ?? state.categories.find((candidate) => candidate.type === item.parsed.type);
+    if (!category) return toast("warn", "دستهٔ مناسب برای ثبت پیامک پیدا نشد.");
+    const newId = uid();
+    mutate((d) => {
+      d.transactions.unshift({
+        id: newId, date: todayISO(), type: item.parsed.type, amount: item.parsed.amountToman,
+        title: category.name, note: `ثبت سریع پیامک ${item.parsed.bankLabel}`,
+        categoryId: category.id, accountId: account.id, payMethod: "کارت",
+        createdAt: Date.now(), source: "app",
+      });
+    }, "تراکنش پیامک به‌صورت سریع ثبت شد");
+    markSmsUsed(item.id, newId);
+    setSmsItems(loadPendingSms());
+    toast("ok", `پیامک ${item.parsed.bankLabel} ثبت سریع شد.`);
+  };
+
   return (
     <div className="card p-5 rise-in">
       <h3 className="text-[14px] font-black flex items-center gap-2"><Bell className="w-4.5 h-4.5" style={{ color: "var(--fp-accent)" }} /> پیامک‌ها</h3>
@@ -145,6 +250,7 @@ function SmsTab() {
                 <p className="text-[10.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>{item.parsed.dateISO ? faDate(item.parsed.dateISO) : "بدون تاریخ"} · {used ? "ثبت شد" : "ثبت نشده"}</p>
               </div>
               {used && <button className="icon-btn !w-8 !h-8" title="حذف پیامک ثبت‌شده" onClick={(event) => { event.stopPropagation(); deleteUsedSms(item.id); }}><Trash2 className="w-3.5 h-3.5" /></button>}
+              {!used && <button className="btn btn-mint btn-sm shrink-0" onClick={(event) => { event.stopPropagation(); quickConfirmSms(item); }}>ثبت سریع</button>}
             </div>
           );
         })}

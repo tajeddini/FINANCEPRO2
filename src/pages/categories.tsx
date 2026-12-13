@@ -1,10 +1,11 @@
 /* ---------- صفحهٔ گزارش دسته‌ها ---------- */
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Scale } from "lucide-react";
 import { catById, sumTx, useStore } from "../lib/data";
 import { faMoney, faNum, inRange, jalaliShort } from "../lib/utils";
 import { Bar, CatGlyph, Empty, PeriodFilter, usePeriod } from "../ui";
 import { Head } from "./shared";
+import { getCategoryMonthlyComparison } from "../lib/smart-insights";
 
 export default function CategoriesPage() {
   const { state } = useStore();
@@ -29,6 +30,11 @@ export default function CategoriesPage() {
 
   const selCat = selected ? catById(state, selected) : undefined;
   const selTxs = selected ? txs.filter((t) => t.categoryId === selected) : [];
+  const monthlyComparisons = useMemo(
+    () => getCategoryMonthlyComparison(state.transactions, state.categories),
+    [state.transactions, state.categories],
+  );
+  const comparisonByCategory = new Map(monthlyComparisons.map((item) => [item.categoryId, item]));
 
   return (
     <div className="grid gap-4">
@@ -65,6 +71,20 @@ export default function CategoriesPage() {
               const pct = total > 0 ? (r.sum / total) * 100 : 0;
               const count = txs.filter((t) => t.categoryId === r.cat!.id).length;
               const isSel = selected === r.cat!.id;
+              const comparison = type === "expense" ? comparisonByCategory.get(r.cat!.id) : undefined;
+              let comparisonBadge: ReactNode = null;
+              if (comparison) {
+                if (comparison.previous === 0 && comparison.current > 0) {
+                  comparisonBadge = <span className="text-[9.5px] font-black px-1.5 py-0.5 rounded-md" style={{ color: "var(--fp-accent)", background: "color-mix(in srgb, var(--fp-accent) 10%, transparent)" }}>تازه</span>;
+                } else if (comparison.previous > 0 && comparison.deltaPct !== 0) {
+                  comparisonBadge = (
+                    <span className="text-[9.5px] font-black px-1.5 py-0.5 rounded-md"
+                      style={{ color: comparison.deltaPct > 0 ? "var(--fp-coral)" : "var(--fp-mint)", background: "color-mix(in srgb, currentColor 10%, transparent)" }}>
+                      {comparison.deltaPct > 0 ? "▲" : "▼"} ٪{faNum(Math.abs(comparison.deltaPct))}{comparison.deltaPct > 0 ? "+" : "-"} نسبت به ماه قبل
+                    </span>
+                  );
+                }
+              }
               return (
                 <Fragment key={r.cat!.id}>
                   <button onClick={() => setSelected((s) => (s === r.cat!.id ? "" : r.cat!.id))}
@@ -79,6 +99,7 @@ export default function CategoriesPage() {
                         <CatGlyph icon={r.cat!.icon} color={r.cat!.color} className="w-8 h-8 shrink-0" iconClass="w-4 h-4" />
                         <span className="truncate">{r.cat!.name}</span>
                         <span className="text-[10.5px] font-bold shrink-0 whitespace-nowrap" style={{ color: "var(--fp-text3)" }}>{faNum(count)} تراکنش</span>
+                        {comparisonBadge}
                       </span>
                       <span className="text-[13px] font-black tabular shrink-0 whitespace-nowrap">
                         {faMoney(r.sum)} <span className="text-[10.5px]" style={{ color: r.cat!.color }}>٪{faNum(Math.round(pct))}</span>

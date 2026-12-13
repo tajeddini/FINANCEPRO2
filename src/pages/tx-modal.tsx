@@ -32,6 +32,7 @@ export default function TxModal({
   const [tag, setTag] = useState<ID | "">("");
   const [reimbursable, setReimbursable] = useState(false);
   const [reimbursablePerson, setReimbursablePerson] = useState("");
+  const [saveTemplate, setSaveTemplate] = useState(false);
   const [touchedCat, setTouchedCat] = useState(false);
   const [smart, setSmart] = useState(() => localStorage.getItem("fp_smart") === "1");
   const [detected, setDetected] = useState<string[]>([]);
@@ -56,18 +57,21 @@ export default function TxModal({
       setCategoryId(editing.categoryId); setAccountId(editing.accountId);
       setDate(editing.date); setPay(editing.payMethod ?? "کارت"); setTag(editing.tag ?? ""); setTouchedCat(true);
       setReimbursable(editing.reimbursable === true); setReimbursablePerson("");
+      setSaveTemplate(false);
     } else if (initialTransaction) {
       setType(initialTransaction.type); setNote(initialTransaction.title);
       setAmount(String(initialTransaction.amount)); setCategoryId(initialTransaction.categoryId);
       setAccountId(state.accounts[0]?.id ?? ""); setDate(initialTransaction.date);
       setPay("کارت"); setTag(""); setTouchedCat(true);
       setReimbursable(false); setReimbursablePerson("");
+      setSaveTemplate(false);
     } else if (initialSms) {
       setSmsText(initialSms.raw);
       const parseResult = parseBankSMS(initialSms.raw, initialSms.createdAt);
       setSmsResult(parseResult);
       setNote(""); setTag(""); setPay("کارت"); setTouchedCat(false);
       setReimbursable(false); setReimbursablePerson("");
+      setSaveTemplate(false);
       if (parseResult) {
         setType(parseResult.type);
         setAmount(String(parseResult.amountToman));
@@ -189,6 +193,12 @@ export default function TxModal({
         title: label, note: note.trim() || undefined, tag: tag || undefined, categoryId, accountId, payMethod: pay,
         createdAt: Date.now(), source: "app", reimbursable: reimbursable || undefined, linkedDebtId,
       });
+      if (saveTemplate) {
+        d.quick_templates.push({
+          id: uid(), title: note.trim() || label, amount: amt, type, categoryId, accountId,
+          payMethod: pay, tag: tag || undefined, note: note.trim() || undefined,
+        });
+      }
       if (linkedDebtId) {
         d.debts.push({
           id: linkedDebtId, kind: "credit", person: reimbursablePerson.trim(), amount: amt, paid: 0,
@@ -421,6 +431,13 @@ export default function TxModal({
           </div>
         </Field>
       </div>
+
+      {!editing && (
+        <label className="mt-4 flex items-center gap-2.5 text-[12.5px] font-black cursor-pointer">
+          <input type="checkbox" checked={saveTemplate} onChange={(e) => setSaveTemplate(e.target.checked)} />
+          ذخیره به‌عنوان تراکنش پرکاربرد
+        </label>
+      )}
 
       {(editing || type === "expense") && (
         <div className="mt-4 rounded-xl border p-3.5" style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>

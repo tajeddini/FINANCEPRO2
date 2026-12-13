@@ -28,6 +28,16 @@ export interface Tx {
   reimbursable?: boolean; linkedDebtId?: ID;
 }
 
+export interface QuickTemplate {
+  id: ID; title: string; amount: number; type: "income" | "expense";
+  categoryId: ID; accountId: ID; payMethod?: string; tag?: ID; note?: string;
+}
+
+export interface ExpenseSplit {
+  id: ID; title: string; total: number; parts: number;
+  date?: string; members?: { name: string; share: number; debtId?: ID }[];
+}
+
 export interface Transfer { id: ID; date: string; from: ID; to: ID; amount: number; note?: string; }
 export interface Debt { id: ID; kind: "debt" | "credit" | "custody"; person: string; amount: number; paid: number; due?: string; note?: string; linkedTransactionId?: ID; }
 
@@ -114,7 +124,8 @@ export interface AppState {
   accounts: Account[]; categories: Category[]; tags: TagDef[]; transactions: Tx[]; transfers: Transfer[];
   debts: Debt[]; installments: Installment[]; budgets: Budget[]; payment_methods: PayMethod[];
   recurring: Recurring[]; savings_goals: Goal[]; appointments: Appointment[]; notes: Note[]; cheques: Cheque[];
-  splits: { id: ID; title: string; total: number; parts: number }[];
+  splits: ExpenseSplit[];
+  quick_templates: QuickTemplate[];
   challenges: Challenge[]; currencies: Currency[]; assets: Asset[]; subscriptions: Subscription[];
   activity_logs: ActivityLog[]; telegram_users: TelegramUser[];
   trash: TrashEntry[]; tombstones: Tombstone[]; prefs: Prefs; lastSync: number; rev: number;
@@ -242,6 +253,7 @@ function seed(): AppState {
       { id: uid(), kind: "out", bank: "ملت", amount: 1450000, date: addDaysISO(t, 9), person: "بانک ملت — قسط ۶", status: "pending" },
     ],
     splits: [],
+    quick_templates: [],
     challenges: [{ id: uid(), title: "چالش ۳۰ روزهٔ پس‌انداز", target: 1500000, saved: 950000, perDay: 50000 }],
     currencies: [
       { id: uid(), name: "دلار آمریکا", symbol: "USD", rate: 625000, qty: 40 },
@@ -272,6 +284,7 @@ export function emptyState(): AppState {
   const s = seed();
   s.transactions = [];
   s.transfers = [];
+  s.quick_templates = [];
   s.debts = [];
   s.installments = [];
   s.budgets = [];
@@ -293,6 +306,8 @@ export function emptyState(): AppState {
 export function migrateLoadedState(parsed: AppState): AppState {
   if (typeof parsed.rev !== "number") parsed.rev = 0;
   if (!Array.isArray(parsed.notes)) parsed.notes = [];
+  if (!Array.isArray(parsed.quick_templates)) parsed.quick_templates = [];
+  if (!Array.isArray(parsed.splits)) parsed.splits = [];
   if (!Array.isArray(parsed.tombstones)) parsed.tombstones = [];
   if (!Array.isArray(parsed.tags) || parsed.tags.length === 0) {
     parsed.tags = JSON.parse(JSON.stringify(DEFAULT_TAGS));
@@ -441,7 +456,7 @@ export type TableName = keyof Pick<
   AppState,
   "accounts" | "categories" | "tags" | "transactions" | "transfers" | "debts" | "installments" |
   "budgets" | "payment_methods" | "recurring" | "savings_goals" | "appointments" | "notes" |
-  "cheques" | "splits" | "challenges" | "currencies" | "assets" | "subscriptions" |
+  "cheques" | "splits" | "quick_templates" | "challenges" | "currencies" | "assets" | "subscriptions" |
   "activity_logs" | "telegram_users"
 >;
 
@@ -838,7 +853,7 @@ export function clearData(d: AppState) {
   const clearedTables: TableName[] = [
     "transactions", "transfers", "debts", "installments", "budgets", "recurring",
     "savings_goals", "appointments", "notes", "cheques", "splits", "challenges",
-    "currencies", "assets", "subscriptions",
+    "currencies", "assets", "subscriptions", "quick_templates",
   ];
   const clearedAt = Date.now();
   recordTombstones(d, clearedTables.flatMap((table) =>
