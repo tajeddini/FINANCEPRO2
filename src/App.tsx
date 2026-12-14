@@ -16,7 +16,7 @@ import { sanitizeStateForExport } from "./lib/backup-sanitize";
 import {
   deleteAccount, getSession, guestLogin, login, logout, onAuthStateChange, signup, type User,
 } from "./lib/auth";
-import { faNum, faTime, fireNotification, hashPin, jalaliDateStr, localISODate, playChime, relTime, toEnDigits, todayISO, useNow, verifyPin } from "./lib/utils";
+import { faNum, faTime, fireNotification, hashPin, jalaliDateStr, localISODate, playChime, recordBackupExport, relTime, toEnDigits, todayISO, useNow, verifyPin } from "./lib/utils";
 import { ToastProvider, useToast, TInput, Field } from "./ui";
 import { GlobalSearch } from "./components/global-search";
 import { rescheduleReminders } from "./lib/reminders";
@@ -366,6 +366,7 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
   const exportBackup = () => {
     const blob = new Blob([JSON.stringify(sanitizeStateForExport(state), null, 2)], { type: "application/json" });
     dl(blob, `financepro-backup-${todayISO()}.json`);
+    recordBackupExport();
   };
   const exportCorruptBackup = () => {
     if (!recoveryNotice) return;
@@ -668,6 +669,7 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
                   onOpenQuickTemplate={(template) => { setSmsReview(null); setTransactionDraft(null); setPresetDraft(template); }}
                   onOpenTransactionDraft={(draft) => setTransactionDraft(draft)}
                   onOpenSettings={() => go("settings")}
+                  onExportBackup={exportBackup}
                   onReassignOrphans={() => {
                     setPage("manage");
                     setOrphanReassignRequest((request) => request + 1);

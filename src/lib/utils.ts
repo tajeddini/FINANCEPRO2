@@ -5,6 +5,28 @@ import { v4 as uuidv4 } from "uuid";
 /* ---------- عمومی ---------- */
 export const uid = (): string => uuidv4();
 
+const LAST_BACKUP_AT_KEY = "fp_last_backup_at";
+
+export function readLastBackupAt(): number | null {
+  try {
+    const stored = localStorage.getItem(LAST_BACKUP_AT_KEY);
+    if (!stored) return null;
+    const timestamp = Number(stored);
+    return Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null;
+  } catch {
+    return null;
+  }
+}
+
+export function recordBackupExport(): void {
+  try {
+    localStorage.setItem(LAST_BACKUP_AT_KEY, String(Date.now()));
+    window.dispatchEvent(new Event("fp-backup-exported"));
+  } catch {
+    // Backup file generation should still succeed if storage is unavailable.
+  }
+}
+
 const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
 const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 

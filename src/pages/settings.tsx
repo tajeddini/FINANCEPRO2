@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, Bot, Cloud, Copy, Download, Eye, EyeOff, KeyRound, Lock, Moon, Palette, RefreshCw, RotateCcw, Shield, Sparkles, Sun, Trash2, Upload } from "lucide-react";
 import { migrateLoadedState, useStore, type AppState } from "../lib/data";
-import { copyText, faNum, hashPin, todayISO, toEnDigits } from "../lib/utils";
+import { copyText, faNum, hashPin, recordBackupExport, todayISO, toEnDigits } from "../lib/utils";
 import type { User } from "../lib/auth";
 import {
   decodeState, effectivePrefs, encodeState, isEmptyLedgerState, mergePulledState, pullFromCloud,
@@ -185,6 +185,7 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
   const exportBackup = () => {
     const blob = new Blob([JSON.stringify(sanitizeStateForExport(state), null, 2)], { type: "application/json" });
     dl(blob, `financepro-backup-${todayISO()}.json`);
+    recordBackupExport();
     toast("ok", "پشتیبان JSON دانلود شد.");
   };
 

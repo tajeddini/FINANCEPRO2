@@ -6,6 +6,7 @@ import {
 import { catById, getTags, sumTx, useStore, type QuickTemplate } from "../lib/data";
 import {
   daysBetweenISO, faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliShort, jalaliToday,
+  readLastBackupAt,
   localISODate, todayISO, uid, useCountUp,
 } from "../lib/utils";
 import { readAccent } from "../lib/themes";
@@ -17,13 +18,15 @@ import { useToast } from "../ui";
 import { hasAIConfig } from "../lib/ai";
 import { parseTransactionText, type TransactionDraft } from "../lib/ai-transaction";
 import { detectRecurringExpenses, forecastMonthEndBalance } from "../lib/smart-insights";
+import { isEmptyLedgerState } from "../lib/cloud";
 
-export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuickTemplate, onOpenTransactionDraft, onOpenSettings, onReassignOrphans }: {
+export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuickTemplate, onOpenTransactionDraft, onOpenSettings, onExportBackup, onReassignOrphans }: {
   onQuickAdd: () => void;
   onOpenSmsReview: (pending: PendingSmsTransaction, template?: QuickTemplate) => void;
   onOpenQuickTemplate: (template: QuickTemplate) => void;
   onOpenTransactionDraft: (draft: TransactionDraft) => void;
   onOpenSettings: () => void;
+  onExportBackup: () => void;
   onReassignOrphans: () => void;
   onScanSms?: () => void;
 }) {
@@ -32,6 +35,8 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuick
   const [transactionText, setTransactionText] = useState("");
   const [parsingTransaction, setParsingTransaction] = useState(false);
   const [transactionParseError, setTransactionParseError] = useState("");
+  const [lastBackupAt, setLastBackupAt] = useState(readLastBackupAt);
+  const [backupReminderDismissed, setBackupReminderDismissed] = useState(false);
   const t = jalaliToday();
   const scanFromDate = state.prefs.smsScanFromDate ?? t.jy + "-" + String(t.jm).padStart(2, "0") + "-" + String(t.jd).padStart(2, "0");
   const mr = jalaliMonthRange(t.jy, t.jm);
@@ -66,6 +71,15 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuick
     window.addEventListener("fp-pending-sms-changed", sync);
     return () => window.removeEventListener("fp-pending-sms-changed", sync);
   }, []);
+
+  useEffect(() => {
+    const refreshBackupTimestamp = () => setLastBackupAt(readLastBackupAt());
+    window.addEventListener("fp-backup-exported", refreshBackupTimestamp);
+    return () => window.removeEventListener("fp-backup-exported", refreshBackupTimestamp);
+  }, []);
+
+  const backupIsDue = !isEmptyLedgerState(state) &&
+    (!lastBackupAt || Date.now() - lastBackupAt >= 30 * 24 * 60 * 60 * 1000);
 
   const chooseSmsTemplate = (item: PendingSmsTransaction, template: QuickTemplate) => {
     const account = matchAccountByCard(state.accounts, undefined, item.parsed.accountIdentifier)
@@ -164,6 +178,23 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuick
           <Plus className="w-4 h-4" strokeWidth={3} /> ثبت سریع تراکنش
         </button>
       </div>
+
+      {backupIsDue && !backupReminderDismissed && (
+        <section role="status" className="card p-3.5 rise-in flex flex-wrap items-center justify-between gap-3 border"
+          style={{ borderColor: "color-mix(in srgb, var(--fp-accent) 32%, transparent)", background: "color-mix(in srgb, var(--fp-accent) 5%, var(--fp-bg))" }}>
+          <p className="text-[11.5px] font-bold leading-6 flex-1 min-w-[220px]" style={{ color: "var(--fp-text2)" }}>
+            برای محافظت از اطلاعات دفترکل، یک نسخهٔ پشتیبان JSON بگیرید.
+          </p>
+          <div className="flex items-center gap-2">
+            <button type="button" className="btn btn-gold btn-sm" onClick={onExportBackup}>
+              <Download className="w-4 h-4" /> پشتیبان‌گیری
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenSettings}>تنظیمات</button>
+            <button type="button" className="icon-btn !w-8 !h-8" aria-label="بستن یادآوری" title="بستن یادآوری"
+              onClick={() => setBackupReminderDismissed(true)}>×</button>
+          </div>
+        </section>
+      )}
 
       {subscriptionAlerts.length > 0 && (
         <section role="status" className="card p-4 rise-in border"
