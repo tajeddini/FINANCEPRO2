@@ -22,7 +22,7 @@ import { ToastProvider, useToast, TInput, Field } from "./ui";
 import { GlobalSearch } from "./components/global-search";
 import { rescheduleReminders } from "./lib/reminders";
 import { isNativePlat } from "./lib/native-files";
-import { startNativeSmsListener } from "./lib/sms";
+import { checkSmsPermissions, loadPendingSms, scanInboxForBankMessages, startNativeSmsListener } from "./lib/sms";
 import type { PendingSmsTransaction } from "./lib/sms";
 import type { TransactionDraft } from "./lib/ai-transaction";
 import { dl } from "./pages/shared";
@@ -323,8 +323,7 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
     new URLSearchParams(window.location.search).get("page") === "daily" ? "daily" : "dashboard");
   const [orphanReassignRequest, setOrphanReassignRequest] = useState(0);
   const [drill, setDrill] = useState<{ cat?: string; query?: string; key: number }>({ key: 0 });
-  const [quickAdd, setQuickAdd] = useState(() =>
-    new URLSearchParams(window.location.search).get("action") === "quick-add");
+  const [quickAdd, setQuickAdd] = useState(false);
   const [smsReview, setSmsReview] = useState<PendingSmsTransaction | null>(null);
   const [transactionDraft, setTransactionDraft] = useState<TransactionDraft | null>(null);
   const [presetDraft, setPresetDraft] = useState<QuickTemplate | null>(null);
@@ -615,31 +614,54 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
     if (!isNativePlat()) return;
     let active = true;
     let removeListener: (() => Promise<void>) | undefined;
-    const openRoute = (rawUrl: string) => {
-      let url: URL;
+    const openRoute = async (rawUrl: string) => {
       try {
-        url = new URL(rawUrl, window.location.href);
-      } catch {
-        return;
-      }
-      if (url.searchParams.get("action") === "quick-add") {
-        go("dashboard");
-        setSmsReview(null);
-        setTransactionDraft(null);
-        setPresetDraft(null);
-        setQuickAdd(true);
-      } else if (url.searchParams.get("page") === "daily") {
-        setQuickAdd(false);
-        setSmsReview(null);
-        setTransactionDraft(null);
-        setPresetDraft(null);
-        go("daily");
+        const url = new URL(rawUrl, window.location.href);
+        if (url.searchParams.get("action") === "latest-sms") {
+          go("dashboard");
+          setQuickAdd(false);
+          setSmsReview(null);
+          setTransactionDraft(null);
+          setPresetDraft(null);
+
+          if (!await checkSmsPermissions()) {
+            toastRef.current("warn", "دسترسی خواندن پیامک فعال نیست؛ از بخش مدیریت ← پیامک‌ها فعالش کنید.");
+            return;
+          }
+
+          let scanned: PendingSmsTransaction[] = [];
+          try {
+            scanned = await scanInboxForBankMessages(stateRef.current.prefs.smsScanFromDate);
+          } catch (error) {
+            console.warn("Could not scan SMS inbox; checking saved pending messages:", error);
+          }
+          if (!active) return;
+
+          const pendingById = new Map(
+            [...loadPendingSms(), ...scanned]
+              .filter((item) => item.status === "pending")
+              .map((item) => [item.id, item]),
+          );
+          const latestPending = [...pendingById.values()]
+            .sort((a, b) => b.createdAt - a.createdAt)[0];
+          if (latestPending) setSmsReview(latestPending);
+          else toastRef.current("warn", "پیامک بانکی ثبت‌نشده‌ای پیدا نشد.");
+        } else if (url.searchParams.get("page") === "daily") {
+          setQuickAdd(false);
+          setSmsReview(null);
+          setTransactionDraft(null);
+          setPresetDraft(null);
+          go("daily");
+        }
+      } catch (error) {
+        console.error("Could not open native app route:", error);
+        toastRef.current("err", "باز کردن میان‌بر ناموفق بود؛ دوباره تلاش کنید.");
       }
     };
     void CapacitorApp.getLaunchUrl()
-      .then((launch) => { if (active && launch?.url) openRoute(launch.url); })
+      .then((launch) => { if (active && launch?.url) void openRoute(launch.url); })
       .catch((error: unknown) => console.error("Could not read the app launch URL:", error));
-    void CapacitorApp.addListener("appUrlOpen", ({ url }) => openRoute(url))
+    void CapacitorApp.addListener("appUrlOpen", ({ url }) => { void openRoute(url); })
       .then((listener) => {
         if (!active) {
           void listener.remove().catch((error: unknown) => console.error("Could not remove app URL listener:", error));

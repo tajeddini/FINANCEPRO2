@@ -42,16 +42,16 @@ if (!mainActivity[0].includes('android:name="android.app.shortcuts"')) {
 const shortcuts = `<?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
-        android:shortcutId="quick-add"
+        android:shortcutId="latest-sms"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_quick_add_short"
-        android:shortcutLongLabel="@string/shortcut_quick_add_long">
+        android:shortcutShortLabel="@string/shortcut_latest_sms_short"
+        android:shortcutLongLabel="@string/shortcut_latest_sms_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="${namespace}"
             android:targetClass="${namespace}.MainActivity"
-            android:data="financepro://app/?action=quick-add" />
+            android:data="financepro://app/?action=latest-sms" />
     </shortcut>
     <shortcut
         android:shortcutId="daily-tasks"
@@ -70,8 +70,8 @@ const shortcuts = `<?xml version="1.0" encoding="utf-8"?>
 
 const shortcutLabels = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="shortcut_quick_add_short">ثبت هزینه</string>
-    <string name="shortcut_quick_add_long">ثبت تراکنش جدید</string>
+    <string name="shortcut_latest_sms_short">ثبت از پیامک</string>
+    <string name="shortcut_latest_sms_long">ثبت از آخرین پیامک</string>
     <string name="shortcut_daily_short">کارهای امروز</string>
     <string name="shortcut_daily_long">کارهای امروز</string>
 </resources>
