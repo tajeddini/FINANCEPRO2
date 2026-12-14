@@ -59,6 +59,9 @@ jobs:
       - name: Sync Capacitor (copies dist/ into the app)
         run: npx cap sync android
 
+      - name: Add Android launcher shortcuts
+        run: node scripts/setup-android-shortcuts.mjs
+
       - name: Install icon generation dependency
         run: python3 -m pip install pillow
 

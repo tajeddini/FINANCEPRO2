@@ -319,10 +319,12 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
   } = useStore();
   const toast = useToast();
   const now = useNow();
-  const [page, setPage] = useState<PageId>("dashboard");
+  const [page, setPage] = useState<PageId>(() =>
+    new URLSearchParams(window.location.search).get("page") === "daily" ? "daily" : "dashboard");
   const [orphanReassignRequest, setOrphanReassignRequest] = useState(0);
   const [drill, setDrill] = useState<{ cat?: string; query?: string; key: number }>({ key: 0 });
-  const [quickAdd, setQuickAdd] = useState(false);
+  const [quickAdd, setQuickAdd] = useState(() =>
+    new URLSearchParams(window.location.search).get("action") === "quick-add");
   const [smsReview, setSmsReview] = useState<PendingSmsTransaction | null>(null);
   const [transactionDraft, setTransactionDraft] = useState<TransactionDraft | null>(null);
   const [presetDraft, setPresetDraft] = useState<QuickTemplate | null>(null);
@@ -551,25 +553,6 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
     }
   };
 
-  if (locked) {
-    return (
-      <div className="min-h-screen grid place-items-center app-texture relative">
-        <div className="absolute inset-0 grid-lines" />
-        <div className={`card p-8 w-full max-w-xs text-center relative z-10 ${pinErr ? "shake-x" : ""} pop-in`}>
-          <BrandMark />
-          <p className="font-display text-2xl mt-4">قفل پین</p>
-          <p className="text-[11.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>برای باز کردن دفترکل، پین را وارد کنید</p>
-          <TInput
-            dir="ltr" type="password" inputMode="numeric" className="text-center !text-xl !tracking-[0.5em] mt-5"
-            value={pinInput} onChange={(e) => setPinInput(e.target.value.replace(/[^\d۰-۹٠-٩]/g, "").slice(0, 6))}
-            onKeyDown={(e) => e.key === "Enter" && tryPin()} autoFocus
-          />
-          <button className="btn btn-gold w-full mt-4" onClick={tryPin}>باز کردن</button>
-        </div>
-      </div>
-    );
-  }
-
   const go = (p: PageId) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
   useEffect(() => {
@@ -627,6 +610,70 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!isNativePlat()) return;
+    let active = true;
+    let removeListener: (() => Promise<void>) | undefined;
+    const openRoute = (rawUrl: string) => {
+      let url: URL;
+      try {
+        url = new URL(rawUrl, window.location.href);
+      } catch {
+        return;
+      }
+      if (url.searchParams.get("action") === "quick-add") {
+        go("dashboard");
+        setSmsReview(null);
+        setTransactionDraft(null);
+        setPresetDraft(null);
+        setQuickAdd(true);
+      } else if (url.searchParams.get("page") === "daily") {
+        setQuickAdd(false);
+        setSmsReview(null);
+        setTransactionDraft(null);
+        setPresetDraft(null);
+        go("daily");
+      }
+    };
+    void CapacitorApp.getLaunchUrl()
+      .then((launch) => { if (active && launch?.url) openRoute(launch.url); })
+      .catch((error: unknown) => console.error("Could not read the app launch URL:", error));
+    void CapacitorApp.addListener("appUrlOpen", ({ url }) => openRoute(url))
+      .then((listener) => {
+        if (!active) {
+          void listener.remove().catch((error: unknown) => console.error("Could not remove app URL listener:", error));
+          return;
+        }
+        removeListener = () => listener.remove();
+      })
+      .catch((error: unknown) => console.error("Could not register app URL listener:", error));
+    return () => {
+      active = false;
+      if (removeListener) {
+        void removeListener().catch((error: unknown) => console.error("Could not remove app URL listener:", error));
+      }
+    };
+  }, []);
+
+  if (locked) {
+    return (
+      <div className="min-h-screen grid place-items-center app-texture relative">
+        <div className="absolute inset-0 grid-lines" />
+        <div className={`card p-8 w-full max-w-xs text-center relative z-10 ${pinErr ? "shake-x" : ""} pop-in`}>
+          <BrandMark />
+          <p className="font-display text-2xl mt-4">قفل پین</p>
+          <p className="text-[11.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>برای باز کردن دفترکل، پین را وارد کنید</p>
+          <TInput
+            dir="ltr" type="password" inputMode="numeric" className="text-center !text-xl !tracking-[0.5em] mt-5"
+            value={pinInput} onChange={(e) => setPinInput(e.target.value.replace(/[^\d۰-۹٠-٩]/g, "").slice(0, 6))}
+            onKeyDown={(e) => e.key === "Enter" && tryPin()} autoFocus
+          />
+          <button className="btn btn-gold w-full mt-4" onClick={tryPin}>باز کردن</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen app-texture relative">
