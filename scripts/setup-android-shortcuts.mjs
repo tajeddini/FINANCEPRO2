@@ -5,6 +5,7 @@ const appDirectory = resolve("android/app");
 const gradlePath = resolve(appDirectory, "build.gradle");
 const manifestPath = resolve(appDirectory, "src/main/AndroidManifest.xml");
 const shortcutsPath = resolve(appDirectory, "src/main/res/xml/shortcuts.xml");
+const shortcutLabelsPath = resolve(appDirectory, "src/main/res/values/shortcut_labels.xml");
 
 const gradle = await readFile(gradlePath, "utf8");
 const namespace = gradle.match(/^\s*namespace\s*=?\s*['"]([^'"]+)['"]/m)?.[1]
@@ -39,8 +40,8 @@ const shortcuts = `<?xml version="1.0" encoding="utf-8"?>
         android:shortcutId="quick-add"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="ثبت هزینه"
-        android:shortcutLongLabel="ثبت تراکنش جدید">
+        android:shortcutShortLabel="@string/shortcut_quick_add_short"
+        android:shortcutLongLabel="@string/shortcut_quick_add_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="${namespace}"
@@ -51,8 +52,8 @@ const shortcuts = `<?xml version="1.0" encoding="utf-8"?>
         android:shortcutId="daily-tasks"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="کارهای امروز"
-        android:shortcutLongLabel="کارهای امروز">
+        android:shortcutShortLabel="@string/shortcut_daily_short"
+        android:shortcutLongLabel="@string/shortcut_daily_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="${namespace}"
@@ -62,7 +63,20 @@ const shortcuts = `<?xml version="1.0" encoding="utf-8"?>
 </shortcuts>
 `;
 
-await mkdir(dirname(shortcutsPath), { recursive: true });
+const shortcutLabels = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_quick_add_short">ثبت هزینه</string>
+    <string name="shortcut_quick_add_long">ثبت تراکنش جدید</string>
+    <string name="shortcut_daily_short">کارهای امروز</string>
+    <string name="shortcut_daily_long">کارهای امروز</string>
+</resources>
+`;
+
+await Promise.all([
+  mkdir(dirname(shortcutsPath), { recursive: true }),
+  mkdir(dirname(shortcutLabelsPath), { recursive: true }),
+]);
 await writeFile(manifestPath, manifest);
 await writeFile(shortcutsPath, shortcuts);
+await writeFile(shortcutLabelsPath, shortcutLabels);
 console.log("Added Android launcher shortcuts.");
