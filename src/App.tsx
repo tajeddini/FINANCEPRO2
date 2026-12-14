@@ -5,6 +5,7 @@ import {
   BarChart3, CalendarDays, Coins, Download, LayoutDashboard, List, LogOut, Moon,
   PieChart, Plus, RotateCcw, Settings, SlidersHorizontal, StickyNote, Sun, Sunrise, X,
 } from "lucide-react";
+import { App as CapacitorApp } from "@capacitor/app";
 import { THEMES, applyAccent, readAccent, themeById } from "./lib/themes";
 import {
   pushToCloud, pullFromCloud, effectivePrefs, getCloud, saveCloud, envCloud,
@@ -20,6 +21,7 @@ import { faNum, faTime, fireNotification, hashPin, jalaliDateStr, localISODate, 
 import { ToastProvider, useToast, TInput, Field } from "./ui";
 import { GlobalSearch } from "./components/global-search";
 import { rescheduleReminders } from "./lib/reminders";
+import { isNativePlat } from "./lib/native-files";
 import { startNativeSmsListener } from "./lib/sms";
 import type { PendingSmsTransaction } from "./lib/sms";
 import type { TransactionDraft } from "./lib/ai-transaction";
@@ -338,6 +340,8 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
   toastRef.current = toast;
   const reconciledRef = useRef(false);
   const pushedRef = useRef("");
+  const backPressAtRef = useRef(0);
+  const hardwareBackHandlerRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     applyAccent(state.prefs.accent ?? readAccent());
@@ -567,6 +571,62 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
   }
 
   const go = (p: PageId) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+  useEffect(() => {
+    backPressAtRef.current = 0;
+  }, [page]);
+
+  hardwareBackHandlerRef.current = () => {
+    const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
+    if (dialogs.length) {
+      backPressAtRef.current = 0;
+      const topDialog = dialogs[dialogs.length - 1];
+      topDialog.querySelector<HTMLButtonElement>('button[title="بستن"], button[aria-label="بستن"]')?.click();
+      return;
+    }
+    if (quickAdd || smsReview || transactionDraft || presetDraft) {
+      backPressAtRef.current = 0;
+      setQuickAdd(false);
+      setSmsReview(null);
+      setTransactionDraft(null);
+      setPresetDraft(null);
+      return;
+    }
+    if (page !== "dashboard") {
+      backPressAtRef.current = 0;
+      go("dashboard");
+      return;
+    }
+    const now = Date.now();
+    if (now - backPressAtRef.current <= 2000) {
+      backPressAtRef.current = 0;
+      void CapacitorApp.exitApp().catch((error: unknown) => console.error("Could not exit the native app:", error));
+      return;
+    }
+    backPressAtRef.current = now;
+    toastRef.current("warn", "برای خروج دوباره دکمه بازگشت را بزنید");
+  };
+
+  useEffect(() => {
+    if (!isNativePlat()) return;
+    let active = true;
+    let removeListener: (() => Promise<void>) | undefined;
+    void CapacitorApp.addListener("backButton", () => hardwareBackHandlerRef.current())
+      .then((listener) => {
+        if (!active) {
+          void listener.remove().catch((error: unknown) => console.error("Could not remove native back button listener:", error));
+          return;
+        }
+        removeListener = () => listener.remove();
+      })
+      .catch((error: unknown) => console.error("Could not register native back button listener:", error));
+    return () => {
+      active = false;
+      if (removeListener) {
+        void removeListener().catch((error: unknown) => console.error("Could not remove native back button listener:", error));
+      }
+    };
+  }, []);
 
   return (
     <div className="min-h-screen app-texture relative">

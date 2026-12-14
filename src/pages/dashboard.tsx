@@ -82,7 +82,7 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuick
     (!lastBackupAt || Date.now() - lastBackupAt >= 30 * 24 * 60 * 60 * 1000);
 
   const chooseSmsTemplate = (item: PendingSmsTransaction, template: QuickTemplate) => {
-    const account = matchAccountByCard(state.accounts, undefined, item.parsed.accountIdentifier)
+    const account = matchAccountByCard(state.accounts, item.parsed.cardTail, item.parsed.accountNo ?? item.parsed.accountIdentifier)
       ?? matchAccountByBankName(state.accounts, item.raw, item.parsed.bankLabel);
     if (!account) {
       setSmsTemplatePick(null);

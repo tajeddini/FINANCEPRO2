@@ -435,28 +435,43 @@ export function startNativeSmsListener(scanFromDate = todayISO()): () => void {
 }
 
 const GENERIC_WORDS = ["بانک", "حساب", "کارت", "اصلی", "جاری", "پس‌انداز", "ریال", "تومان", "ایران"];
-export function matchAccountByCard<T extends { name: string }>(
+const BANK_NAME_KEYWORDS = ["رسالت", "ملی", "ملت", "سامان", "پاسارگاد", "صادرات", "تجارت", "سپه", "کشاورزی", "بلو"];
+
+const normalizeIdentifier = (value: string): string => toEnDigits(value).replace(/\D/g, "");
+
+export function matchAccountByCard<T extends { name: string; smsIdentifier?: string }>(
   accounts: T[],
   cardTail?: string,
   accountNo?: string
 ): T | undefined {
   const hit = (tail: string) => {
-    const normalizedTail = tail.replace(/[^0-9]/g, "");
+    const normalizedTail = normalizeIdentifier(tail);
     if (!normalizedTail) return undefined;
-    return accounts.find((a) => {
-      const digits = a.name.replace(/[^0-9]/g, "");
+    const identifierMatch = accounts.find((account) => {
+      const identifier = normalizeIdentifier(account.smsIdentifier ?? "");
+      return identifier.length >= 4 &&
+        (identifier === normalizedTail || identifier.endsWith(normalizedTail) || normalizedTail.endsWith(identifier));
+    });
+    if (identifierMatch) return identifierMatch;
+    return accounts.find((account) => {
+      const digits = normalizeIdentifier(account.name);
       return digits.length >= 4 && (digits.endsWith(normalizedTail) || digits.includes(normalizedTail));
     });
   };
   return (cardTail && hit(cardTail)) || (accountNo && hit(accountNo)) || undefined;
 }
 
-export function matchAccountByBankName<T extends { name: string }>(
+export function matchAccountByBankName<T extends { name: string; smsIdentifier?: string }>(
   accounts: T[],
   smsText: string,
   bankLabel?: string
 ): T | undefined {
   const text = normalizeSmsText(`${smsText}\n${bankLabel ?? ""}`);
+  const matchedBank = BANK_NAME_KEYWORDS.find((keyword) => text.includes(keyword));
+  if (matchedBank) {
+    const account = accounts.find((entry) => normalizeSmsText(entry.name).includes(matchedBank));
+    if (account) return account;
+  }
   for (const a of accounts) {
     const tokens = a.name
       .split(/[\s\-–٬,.0-9]+/)

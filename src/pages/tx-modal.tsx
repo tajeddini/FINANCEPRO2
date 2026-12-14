@@ -78,7 +78,7 @@ export default function TxModal({
         setAmount(String(parseResult.amountToman));
         setDate(parseResult.dateISO ?? todayISO());
         const accountMatch =
-          matchAccountByCard(state.accounts, undefined, parseResult.accountIdentifier) ??
+          matchAccountByCard(state.accounts, parseResult.cardTail, parseResult.accountNo ?? parseResult.accountIdentifier) ??
           matchAccountByBankName(state.accounts, initialSms.raw, parseResult.bankLabel);
         setAccountId(accountMatch?.id ?? "");
         setSmsAccountUnmatched(!accountMatch);
@@ -273,7 +273,7 @@ export default function TxModal({
     setAmount(String(r.amountToman));
     if (r.dateISO) setDate(r.dateISO);
     const matched =
-      matchAccountByCard(state.accounts, undefined, r.accountIdentifier) ??
+      matchAccountByCard(state.accounts, r.cardTail, r.accountNo ?? r.accountIdentifier) ??
       matchAccountByBankName(state.accounts, source, r.bankLabel);
     setAccountId(matched?.id ?? "");
     setSmsAccountUnmatched(!matched);

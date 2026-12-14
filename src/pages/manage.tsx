@@ -198,7 +198,7 @@ function SmsTab() {
   };
 
   const chooseSmsTemplate = (item: PendingSmsTransaction, template: QuickTemplate) => {
-    const account = matchAccountByCard(state.accounts, undefined, item.parsed.accountIdentifier)
+    const account = matchAccountByCard(state.accounts, item.parsed.cardTail, item.parsed.accountNo ?? item.parsed.accountIdentifier)
       ?? matchAccountByBankName(state.accounts, item.raw, item.parsed.bankLabel);
     if (!account) {
       setSmsToReview(item);
@@ -299,7 +299,7 @@ function referenceSummary(refs: ReturnType<typeof getReferences>) {
 function AccountsTab({ orphanReassignRequest }: { orphanReassignRequest: number }) {
   const { state, mutate, trashItem, orphanCount } = useStore();
   const toast = useToast();
-  const [form, setForm] = useState<{ id?: string; name: string; type: string; initial: string; color: string } | null>(null);
+  const [form, setForm] = useState<{ id?: string; name: string; type: string; initial: string; color: string; smsIdentifier: string } | null>(null);
   const [reassignment, setReassignment] = useState<ReassignmentDialog | null>(null);
   const [targetId, setTargetId] = useState("");
   const lastOrphanRequestRef = useRef(0);
@@ -402,7 +402,7 @@ function AccountsTab({ orphanReassignRequest }: { orphanReassignRequest: number 
         </div>
       )}
       <div className="flex justify-end">
-        <button className="btn btn-gold btn-sm" onClick={() => setForm({ name: "", type: "کارت بانکی", initial: "0", color: "#57d9a3" })}><Plus className="w-4 h-4" strokeWidth={3} /> حساب جدید</button>
+        <button className="btn btn-gold btn-sm" onClick={() => setForm({ name: "", type: "کارت بانکی", initial: "0", color: "#57d9a3", smsIdentifier: "" })}><Plus className="w-4 h-4" strokeWidth={3} /> حساب جدید</button>
       </div>
       {state.accounts.map((a) => (
         <div key={a.id} className="card p-4 flex flex-wrap items-center gap-x-3 gap-y-2 rise-in">
@@ -413,7 +413,7 @@ function AccountsTab({ orphanReassignRequest }: { orphanReassignRequest: number 
           </div>
           <p className="text-[13px] font-black tabular shrink-0 whitespace-nowrap" style={{ color: a.balance < 0 ? "var(--fp-coral)" : "var(--fp-mint)" }}>{faMoney(a.balance)}</p>
           <span className="flex gap-1.5 shrink-0">
-            <EditBtn onClick={() => setForm({ id: a.id, name: a.name, type: a.type, initial: String(a.initial), color: a.color })} />
+            <EditBtn onClick={() => setForm({ id: a.id, name: a.name, type: a.type, initial: String(a.initial), color: a.color, smsIdentifier: a.smsIdentifier ?? "" })} />
             <DeleteBtn onClick={() => openDelete(a.id, a.name)} />
           </span>
         </div>
@@ -422,6 +422,9 @@ function AccountsTab({ orphanReassignRequest }: { orphanReassignRequest: number 
         <Modal open onClose={() => setForm(null)} title={form.id ? "ویرایش حساب" : "حساب جدید"}>
           <div className="grid gap-3.5">
             <Field label="نام حساب"><TInput value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثلاً: بانک ملت" /></Field>
+            <Field label="۴ رقم آخر کارت یا شناسهٔ پیامکی (اختیاری)">
+              <TInput dir="ltr" value={form.smsIdentifier} onChange={(event) => setForm({ ...form, smsIdentifier: event.target.value })} placeholder="مثلاً ۱۲۳۴ یا 83008" />
+            </Field>
             <Field label="نوع">
               <TSelect value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
                 {["کارت بانکی", "نقدی", "سرمایه‌گذاری", "ارز دیجیتال"].map((t) => <option key={t} value={t}>{t}</option>)}
@@ -443,11 +446,17 @@ function AccountsTab({ orphanReassignRequest }: { orphanReassignRequest: number 
                 if (form.id) {
                   mutate((d) => {
                     const a = d.accounts.find((x) => x.id === form.id);
-                    if (a) Object.assign(a, { name: form.name.trim(), type: form.type, initial: Number(form.initial) || 0, color: form.color });
+                    if (a) Object.assign(a, {
+                      name: form.name.trim(), type: form.type, initial: Number(form.initial) || 0, color: form.color,
+                      smsIdentifier: form.smsIdentifier.trim() || undefined,
+                    });
                   }, `حساب «${form.name.trim()}» ویرایش شد`);
                 } else {
                   mutate((d) => {
-                    d.accounts.push({ id: uid(), name: form.name.trim(), type: form.type, initial: Number(form.initial) || 0, color: form.color, balance: 0 });
+                    d.accounts.push({
+                      id: uid(), name: form.name.trim(), type: form.type, initial: Number(form.initial) || 0,
+                      color: form.color, balance: 0, smsIdentifier: form.smsIdentifier.trim() || undefined,
+                    });
                   }, `حساب «${form.name.trim()}» ساخته شد`);
                 }
                 toast("ok", "ذخیره شد."); setForm(null);

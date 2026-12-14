@@ -7,7 +7,7 @@ import {
 
 export type ID = string;
 
-export interface Account { id: ID; name: string; type: string; initial: number; color: string; balance: number; }
+export interface Account { id: ID; name: string; type: string; initial: number; color: string; balance: number; smsIdentifier?: string; }
 export interface Category { id: ID; name: string; type: "income" | "expense"; color: string; icon?: string; }
 
 /* ---------- برچسب‌های تراکنش ---------- */
