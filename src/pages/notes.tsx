@@ -1,8 +1,8 @@
 /* ---------- صفحهٔ یادداشت‌ها ---------- */
 import { useMemo, useState } from "react";
-import { CalendarDays, PencilLine, Pin, PinOff, Plus, Search, StickyNote, Trash2 } from "lucide-react";
+import { CalendarDays, Check, PencilLine, Pin, PinOff, Plus, RotateCcw, Search, StickyNote, Trash2 } from "lucide-react";
 import { useStore, type Note } from "../lib/data";
-import { faDate, todayISO, uid } from "../lib/utils";
+import { faDate, faNum, todayISO, uid } from "../lib/utils";
 import { Empty, Field, JalaliPicker, MicButton, Modal, TInput, useToast } from "../ui";
 
 const NOTE_COLORS = [
@@ -24,6 +24,9 @@ export default function NotesPage() {
   const [body, setBody] = useState("");
   const [color, setColor] = useState(NOTE_COLORS[0].value);
   const [cat, setCat] = useState("");
+  const [tab, setTab] = useState<"notes" | "checklists">("notes");
+  const [checklistForm, setChecklistForm] = useState<{ title: string; items: string } | null>(null);
+  const [newChecklistItem, setNewChecklistItem] = useState<Record<string, string>>({});
 
   const catOptions = useMemo(() => {
     const s = new Set<string>();
@@ -73,17 +76,28 @@ export default function NotesPage() {
         <h1 className="font-display text-3xl md:text-4xl flex items-center gap-3">
           <StickyNote className="w-8 h-8" style={{ color: "var(--fp-accent)" }} /> یادداشت‌ها
         </h1>
-        <button className="btn btn-gold" onClick={() => { setEditing(null); setTitle(""); setDate(todayISO()); setBody(""); setColor(NOTE_COLORS[0].value); setCat(""); setOpenForm(true); }}>
-          <Plus className="w-4 h-4" strokeWidth={3} /> یادداشت جدید
-        </button>
+        {tab === "notes" ? (
+          <button className="btn btn-gold" onClick={() => { setEditing(null); setTitle(""); setDate(todayISO()); setBody(""); setColor(NOTE_COLORS[0].value); setCat(""); setOpenForm(true); }}>
+            <Plus className="w-4 h-4" strokeWidth={3} /> یادداشت جدید
+          </button>
+        ) : (
+          <button className="btn btn-gold" onClick={() => setChecklistForm({ title: "", items: "" })}>
+            <Plus className="w-4 h-4" strokeWidth={3} /> چک‌لیست جدید
+          </button>
+        )}
       </div>
 
-      <div className="relative max-w-md rise-in" style={{ ["--d" as string]: "40ms" }}>
+      <div className="flex gap-1.5 rise-in" role="tablist" aria-label="یادداشت‌ها و چک‌لیست‌ها">
+        <button role="tab" aria-selected={tab === "notes"} className={`chip ${tab === "notes" ? "chip-on" : ""}`} onClick={() => setTab("notes")}>یادداشت‌ها</button>
+        <button role="tab" aria-selected={tab === "checklists"} className={`chip ${tab === "checklists" ? "chip-on" : ""}`} onClick={() => setTab("checklists")}>چک‌لیست‌ها</button>
+      </div>
+
+      {tab === "notes" && <div className="relative max-w-md rise-in" style={{ ["--d" as string]: "40ms" }}>
         <Search className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3" style={{ color: "var(--fp-text3)" }} />
         <TInput className="!ps-9" placeholder="جست‌وجو در یادداشت‌ها…" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
+      </div>}
 
-      {notes.length === 0 ? (
+      {tab === "notes" && (notes.length === 0 ? (
         <div className="card rise-in" style={{ ["--d" as string]: "80ms" }}>
           <Empty text={q.trim() ? "یادداشتی با این عبارت پیدا نشد." : "هنوز یادداشتی ندارید — اولین را بسازید."} />
         </div>
@@ -123,7 +137,125 @@ export default function NotesPage() {
             </div>
           ))}
         </div>
+      ))}
+
+      {tab === "checklists" && (
+        <div className="grid gap-3">
+          {state.checklists.length === 0 ? (
+            <div className="card"><Empty text="چک‌لیست آماده‌ای ندارید — برای سفر، خرید یا کارهای ماهانه یکی بسازید." /></div>
+          ) : (
+            state.checklists.map((checklist) => {
+              const doneCount = checklist.items.filter((item) => item.done).length;
+              const pct = checklist.items.length ? Math.round(doneCount / checklist.items.length * 100) : 0;
+              return (
+                <section key={checklist.id} className="card p-5 rise-in">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div className="min-w-0">
+                      <h2 className="text-[14px] font-black truncate">{checklist.title}</h2>
+                      <p className="text-[10.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>
+                        {faNum(doneCount)} از {faNum(checklist.items.length)} انجام شد
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button className="btn btn-ghost btn-sm" onClick={() => {
+                        mutate((d) => {
+                          const target = d.checklists.find((item) => item.id === checklist.id);
+                          if (target) target.items.forEach((item) => { item.done = false; });
+                        }, `تیک‌های «${checklist.title}» ریست شد`);
+                        toast("ok", "همهٔ تیک‌ها ریست شدند.");
+                      }}><RotateCcw className="w-3.5 h-3.5" /> ریست تیک‌ها</button>
+                      <button className="icon-btn !w-9 !h-9" title="حذف چک‌لیست"
+                        onClick={() => trashItem("checklists", checklist.id, checklist.title)}>
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="h-2 rounded-full overflow-hidden mb-3" style={{ background: "var(--fp-bg3)" }}>
+                    <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: "var(--fp-mint)" }} />
+                  </div>
+                  <div className="grid gap-2">
+                    {checklist.items.map((item) => (
+                      <div key={item.id} className="flex items-center gap-2.5 rounded-xl border px-3 py-2"
+                        style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>
+                        <button type="button" aria-label={item.done ? "برگرداندن آیتم" : "انجام آیتم"}
+                          onClick={() => mutate((d) => {
+                            const target = d.checklists.find((entry) => entry.id === checklist.id)?.items.find((entry) => entry.id === item.id);
+                            if (target) target.done = !target.done;
+                          })}
+                          className="w-5 h-5 rounded-md grid place-items-center shrink-0 border"
+                          style={{ borderColor: item.done ? "var(--fp-mint)" : "var(--fp-border2)", background: item.done ? "var(--fp-mint)" : "transparent" }}>
+                          {item.done && <Check className="w-3.5 h-3.5" strokeWidth={3.5} style={{ color: "#071b16" }} />}
+                        </button>
+                        <span className={`min-w-0 flex-1 text-[12.5px] font-bold break-words [overflow-wrap:anywhere] ${item.done ? "line-through opacity-55" : ""}`}>{item.text}</span>
+                        <button type="button" className="icon-btn !w-8 !h-8 shrink-0" title="حذف آیتم"
+                          onClick={() => mutate((d) => {
+                            const target = d.checklists.find((entry) => entry.id === checklist.id);
+                            if (target) target.items = target.items.filter((entry) => entry.id !== item.id);
+                          }, "آیتم چک‌لیست حذف شد")}>
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-2 mt-3">
+                    <TInput value={newChecklistItem[checklist.id] ?? ""}
+                      onChange={(event) => setNewChecklistItem((current) => ({ ...current, [checklist.id]: event.target.value }))}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter") return;
+                        const text = (newChecklistItem[checklist.id] ?? "").trim();
+                        if (!text) return;
+                        mutate((d) => {
+                          const target = d.checklists.find((entry) => entry.id === checklist.id);
+                          if (target) target.items.push({ id: uid(), text, done: false });
+                        });
+                        setNewChecklistItem((current) => ({ ...current, [checklist.id]: "" }));
+                      }}
+                      placeholder="آیتم جدید..." />
+                    <button type="button" className="btn btn-gold btn-sm shrink-0" onClick={() => {
+                      const text = (newChecklistItem[checklist.id] ?? "").trim();
+                      if (!text) return toast("warn", "متن آیتم را بنویسید.");
+                      mutate((d) => {
+                        const target = d.checklists.find((entry) => entry.id === checklist.id);
+                        if (target) target.items.push({ id: uid(), text, done: false });
+                      });
+                      setNewChecklistItem((current) => ({ ...current, [checklist.id]: "" }));
+                    }}><Plus className="w-4 h-4" /></button>
+                  </div>
+                </section>
+              );
+            })
+          )}
+        </div>
       )}
+
+      <Modal open={!!checklistForm} onClose={() => setChecklistForm(null)} title="چک‌لیست جدید">
+        {checklistForm && (
+          <div className="grid gap-3.5">
+            <Field label="عنوان چک‌لیست"><TInput value={checklistForm.title} onChange={(event) => setChecklistForm({ ...checklistForm, title: event.target.value })} placeholder="مثلاً: وسایل سفر" autoFocus /></Field>
+            <Field label="آیتم‌ها (هر آیتم در یک خط)" hint="می‌توانید این‌ها را خالی بگذارید و بعداً اضافه کنید.">
+              <textarea value={checklistForm.items} onChange={(event) => setChecklistForm({ ...checklistForm, items: event.target.value })}
+                rows={6} className="input !leading-7 resize-y" placeholder={"پاسپورت\nکارت بانکی\nشارژر"}
+                style={{ background: "var(--fp-bg)", border: "1px solid var(--fp-border)" }} />
+            </Field>
+            <div className="flex justify-end gap-2 mt-1">
+              <button className="btn btn-ghost" onClick={() => setChecklistForm(null)}>انصراف</button>
+              <button className="btn btn-gold" onClick={() => {
+                const title = checklistForm.title.trim();
+                if (!title) return toast("warn", "عنوان چک‌لیست را بنویسید.");
+                const items = checklistForm.items.split(/[\n,،]/).map((text) => text.trim()).filter(Boolean);
+                mutate((d) => {
+                  d.checklists.unshift({
+                    id: uid(), title, createdAt: Date.now(),
+                    items: items.map((text) => ({ id: uid(), text, done: false })),
+                  });
+                }, `چک‌لیست «${title}» ساخته شد`);
+                toast("ok", "چک‌لیست آماده ساخته شد.");
+                setChecklistForm(null);
+              }}><Plus className="w-4 h-4" /> ذخیره</button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal open={openForm} onClose={() => setOpenForm(false)} title={editing ? "ویرایش یادداشت" : "یادداشت جدید"}>
         <div className="grid gap-3.5">

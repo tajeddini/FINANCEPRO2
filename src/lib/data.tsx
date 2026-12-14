@@ -32,6 +32,12 @@ export interface QuickTemplate {
   id: ID; title: string; type: "income" | "expense"; categoryId: ID; tag?: ID;
 }
 
+export interface ChecklistItem { id: ID; text: string; done: boolean; }
+export interface Checklist { id: ID; title: string; items: ChecklistItem[]; createdAt: number; }
+export interface VaultEntry {
+  id: ID; label: string; value: string; kind: "card" | "sheba" | "id" | "other"; note?: string;
+}
+
 export interface ExpenseSplit {
   id: ID; title: string; total: number; parts: number;
   date?: string; members?: { name: string; share: number; debtId?: ID }[];
@@ -132,6 +138,8 @@ export interface AppState {
   important_dates: ImportantDate[]; notes: Note[]; cheques: Cheque[];
   splits: ExpenseSplit[];
   quick_templates: QuickTemplate[];
+  checklists: Checklist[];
+  vault: VaultEntry[];
   challenges: Challenge[]; currencies: Currency[]; assets: Asset[]; subscriptions: Subscription[];
   activity_logs: ActivityLog[]; telegram_users: TelegramUser[];
   trash: TrashEntry[]; tombstones: Tombstone[]; prefs: Prefs; lastSync: number; rev: number;
@@ -262,6 +270,8 @@ function seed(): AppState {
     ],
     splits: [],
     quick_templates: [],
+    checklists: [],
+    vault: [],
     challenges: [{ id: uid(), title: "چالش ۳۰ روزهٔ پس‌انداز", target: 1500000, saved: 950000, perDay: 50000 }],
     currencies: [
       { id: uid(), name: "دلار آمریکا", symbol: "USD", rate: 625000, qty: 40 },
@@ -293,6 +303,8 @@ export function emptyState(): AppState {
   s.transactions = [];
   s.transfers = [];
   s.quick_templates = [];
+  s.checklists = [];
+  s.vault = [];
   s.debts = [];
   s.installments = [];
   s.budgets = [];
@@ -318,6 +330,18 @@ export function migrateLoadedState(parsed: AppState): AppState {
   if (!Array.isArray(parsed.notes)) parsed.notes = [];
   if (!Array.isArray(parsed.daily_tasks)) parsed.daily_tasks = [];
   if (!Array.isArray(parsed.important_dates)) parsed.important_dates = [];
+  if (!Array.isArray(parsed.checklists)) parsed.checklists = [];
+  else parsed.checklists = parsed.checklists.map((checklist) => ({
+    id: checklist.id,
+    title: checklist.title,
+    createdAt: typeof checklist.createdAt === "number" ? checklist.createdAt : Date.now(),
+    items: Array.isArray(checklist.items) ? checklist.items.map((item) => ({
+      id: item.id,
+      text: item.text,
+      done: !!item.done,
+    })) : [],
+  }));
+  if (!Array.isArray(parsed.vault)) parsed.vault = [];
   if (!Array.isArray(parsed.quick_templates)) parsed.quick_templates = [];
   else {
     parsed.quick_templates = parsed.quick_templates.map((template) => ({
@@ -477,7 +501,8 @@ export type TableName = keyof Pick<
   AppState,
   "accounts" | "categories" | "tags" | "transactions" | "transfers" | "debts" | "installments" |
   "budgets" | "payment_methods" | "recurring" | "savings_goals" | "appointments" | "daily_tasks" |
-  "important_dates" | "notes" | "cheques" | "splits" | "quick_templates" | "challenges" | "currencies" | "assets" | "subscriptions" |
+  "important_dates" | "notes" | "cheques" | "splits" | "quick_templates" | "checklists" | "vault" |
+  "challenges" | "currencies" | "assets" | "subscriptions" |
   "activity_logs" | "telegram_users"
 >;
 
@@ -874,7 +899,7 @@ export function clearData(d: AppState) {
   const clearedTables: TableName[] = [
     "transactions", "transfers", "debts", "installments", "budgets", "recurring",
     "savings_goals", "appointments", "daily_tasks", "important_dates", "notes", "cheques", "splits", "challenges",
-    "currencies", "assets", "subscriptions", "quick_templates",
+    "currencies", "assets", "subscriptions", "quick_templates", "checklists", "vault",
   ];
   const clearedAt = Date.now();
   recordTombstones(d, clearedTables.flatMap((table) =>
