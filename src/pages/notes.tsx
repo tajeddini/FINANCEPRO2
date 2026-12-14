@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { CalendarDays, Check, PencilLine, Pin, PinOff, Plus, RotateCcw, Search, StickyNote, Trash2 } from "lucide-react";
 import { useStore, type Note } from "../lib/data";
 import { faDate, faNum, todayISO, uid } from "../lib/utils";
-import { Empty, Field, JalaliPicker, MicButton, Modal, TInput, useToast } from "../ui";
+import { Empty, Field, JalaliPicker, MicButton, Modal, TInput, TSelect, useToast } from "../ui";
 
 const NOTE_COLORS = [
   { name: "زرد", value: "#ffd76b" },
@@ -24,6 +24,8 @@ export default function NotesPage() {
   const [body, setBody] = useState("");
   const [color, setColor] = useState(NOTE_COLORS[0].value);
   const [cat, setCat] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("__all");
+  const [creatingCategory, setCreatingCategory] = useState(false);
   const [tab, setTab] = useState<"notes" | "checklists">("notes");
   const [checklistForm, setChecklistForm] = useState<{ title: string; items: string } | null>(null);
   const [newChecklistItem, setNewChecklistItem] = useState<Record<string, string>>({});
@@ -38,11 +40,13 @@ export default function NotesPage() {
     const term = q.trim();
     return [...state.notes]
       .filter((n) => !term || (n.title + n.body + (n.cat ?? "")).includes(term))
+      .filter((n) => categoryFilter === "__all"
+        || (categoryFilter === "__uncategorized" ? !n.cat : n.cat === categoryFilter))
       .sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.createdAt - a.createdAt);
-  }, [state.notes, q]);
+  }, [state.notes, q, categoryFilter]);
 
   const startEdit = (n: Note) => {
-    setEditing(n); setTitle(n.title); setDate(n.date); setBody(n.body); setColor(n.color); setCat(n.cat ?? "");
+    setEditing(n); setTitle(n.title); setDate(n.date); setBody(n.body); setColor(n.color); setCat(n.cat ?? ""); setCreatingCategory(false);
     setOpenForm(true);
   };
 
@@ -77,7 +81,7 @@ export default function NotesPage() {
           <StickyNote className="w-8 h-8" style={{ color: "var(--fp-accent)" }} /> یادداشت‌ها
         </h1>
         {tab === "notes" ? (
-          <button className="btn btn-gold" onClick={() => { setEditing(null); setTitle(""); setDate(todayISO()); setBody(""); setColor(NOTE_COLORS[0].value); setCat(""); setOpenForm(true); }}>
+          <button className="btn btn-gold" onClick={() => { setEditing(null); setTitle(""); setDate(todayISO()); setBody(""); setColor(NOTE_COLORS[0].value); setCat(""); setCreatingCategory(false); setOpenForm(true); }}>
             <Plus className="w-4 h-4" strokeWidth={3} /> یادداشت جدید
           </button>
         ) : (
@@ -92,10 +96,23 @@ export default function NotesPage() {
         <button role="tab" aria-selected={tab === "checklists"} className={`chip ${tab === "checklists" ? "chip-on" : ""}`} onClick={() => setTab("checklists")}>چک‌لیست‌ها</button>
       </div>
 
-      {tab === "notes" && <div className="relative max-w-md rise-in" style={{ ["--d" as string]: "40ms" }}>
-        <Search className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3" style={{ color: "var(--fp-text3)" }} />
-        <TInput className="!ps-9" placeholder="جست‌وجو در یادداشت‌ها…" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>}
+      {tab === "notes" && (
+        <div className="grid gap-3 rise-in" style={{ ["--d" as string]: "40ms" }}>
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3" style={{ color: "var(--fp-text3)" }} />
+            <TInput className="!ps-9" placeholder="جست‌وجو در یادداشت‌ها…" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <div className="flex flex-wrap gap-1.5" aria-label="فیلتر دستهٔ یادداشت‌ها">
+            <button type="button" className={`chip ${categoryFilter === "__all" ? "chip-on" : ""}`} onClick={() => setCategoryFilter("__all")}>همه</button>
+            {catOptions.map((category) => (
+              <button key={category} type="button" className={`chip ${categoryFilter === category ? "chip-on" : ""}`} onClick={() => setCategoryFilter(category)}>{category}</button>
+            ))}
+            {state.notes.some((note) => !note.cat) && (
+              <button type="button" className={`chip ${categoryFilter === "__uncategorized" ? "chip-on" : ""}`} onClick={() => setCategoryFilter("__uncategorized")}>بدون دسته</button>
+            )}
+          </div>
+        </div>
+      )}
 
       {tab === "notes" && (notes.length === 0 ? (
         <div className="card rise-in" style={{ ["--d" as string]: "80ms" }}>
@@ -271,10 +288,26 @@ export default function NotesPage() {
             </div>
           </Field>
           <Field label="دسته (اختیاری)" hint="برای گروه‌بندی یادداشت‌ها — مثلاً: کار، خانه، ایده">
-            <>
-              <TInput list="note-cats" value={cat} onChange={(e) => setCat(e.target.value)} placeholder="مثلاً: کار" />
-              <datalist id="note-cats">{catOptions.map((c) => <option key={c} value={c} />)}</datalist>
-            </>
+            <div className="grid gap-2">
+              <TSelect value={creatingCategory ? "__new__" : cat}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "__new__") {
+                    setCreatingCategory(true);
+                    setCat("");
+                  } else {
+                    setCreatingCategory(false);
+                    setCat(value);
+                  }
+                }}>
+                <option value="">بدون دسته</option>
+                {catOptions.map((category) => <option key={category} value={category}>{category}</option>)}
+                <option value="__new__">+ ساخت دستهٔ جدید</option>
+              </TSelect>
+              {creatingCategory && (
+                <TInput value={cat} onChange={(event) => setCat(event.target.value)} placeholder="نام دستهٔ جدید" autoFocus />
+              )}
+            </div>
           </Field>
           <Field label="متن یادداشت" hint="می‌توانید با میکروفون هم بنویسید.">
             <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5}

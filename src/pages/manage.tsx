@@ -32,7 +32,7 @@ export default function ManagePage({ orphanReassignRequest = 0 }: { orphanReassi
   ] as const;
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-5 min-w-0 w-full">
       <div className="flex flex-wrap items-center justify-between gap-3 rise-in">
         <h1 className="font-display text-3xl md:text-4xl">مدیریت</h1>
         <div className="flex gap-2">

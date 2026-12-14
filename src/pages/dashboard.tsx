@@ -20,10 +20,9 @@ import { parseTransactionText, type TransactionDraft } from "../lib/ai-transacti
 import { detectRecurringExpenses, forecastMonthEndBalance } from "../lib/smart-insights";
 import { isEmptyLedgerState } from "../lib/cloud";
 
-export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuickTemplate, onOpenTransactionDraft, onOpenSettings, onExportBackup, onReassignOrphans }: {
+export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTransactionDraft, onOpenSettings, onExportBackup, onReassignOrphans }: {
   onQuickAdd: () => void;
   onOpenSmsReview: (pending: PendingSmsTransaction, template?: QuickTemplate) => void;
-  onOpenQuickTemplate: (template: QuickTemplate) => void;
   onOpenTransactionDraft: (draft: TransactionDraft) => void;
   onOpenSettings: () => void;
   onExportBackup: () => void;
@@ -215,28 +214,6 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenQuick
                 </span>
               </div>
             ))}
-          </div>
-        </section>
-      )}
-
-      {state.quick_templates.length > 0 && (
-        <section className="card p-4 rise-in" aria-label="تراکنش‌های پرکاربرد">
-          <h2 className="text-[13px] font-black mb-3">پرکاربردها</h2>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
-            {state.quick_templates.map((template) => {
-              const category = state.categories.find((item) => item.id === template.categoryId);
-              return (
-                <button key={template.id} className="flex items-center gap-2.5 rounded-xl border p-3 text-start transition-all cursor-pointer hover:-translate-y-0.5"
-                  onClick={() => onOpenQuickTemplate(template)}
-                  style={{ borderColor: category?.color ?? "var(--fp-border)", background: "var(--fp-bg)" }}>
-                  <CatGlyph icon={category?.icon} color={category?.color} className="w-9 h-9 rounded-lg shrink-0" iconClass="w-4 h-4" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[12px] font-black truncate">{template.title}</span>
-                    <span className="block text-[10.5px] font-bold mt-0.5" style={{ color: category?.color ?? "var(--fp-text3)" }}>{category?.name ?? "دسته حذف شده"}</span>
-                  </span>
-                </button>
-              );
-            })}
           </div>
         </section>
       )}

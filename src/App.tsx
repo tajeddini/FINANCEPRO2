@@ -773,7 +773,6 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
                 <DashboardPage
                   onQuickAdd={() => setQuickAdd(true)}
                   onOpenSmsReview={(pending, template) => { setTransactionDraft(null); setSmsReview(pending); setPresetDraft(template ?? null); }}
-                  onOpenQuickTemplate={(template) => { setSmsReview(null); setTransactionDraft(null); setPresetDraft(template); }}
                   onOpenTransactionDraft={(draft) => setTransactionDraft(draft)}
                   onOpenSettings={() => go("settings")}
                   onExportBackup={exportBackup}

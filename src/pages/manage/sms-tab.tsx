@@ -70,7 +70,7 @@ export default function SmsTab() {
   };
 
   return (
-    <div className="card p-5 rise-in">
+    <div className="card min-w-0 w-full overflow-x-hidden p-4 sm:p-5 rise-in">
       <h3 className="text-[14px] font-black flex items-center gap-2"><Bell className="w-4.5 h-4.5" style={{ color: "var(--fp-accent)" }} /> پیامک‌ها</h3>
       <p className="text-[11px] font-bold mt-1 leading-5" style={{ color: "var(--fp-text3)" }}>
         پیامک‌های بانکی از این تاریخ به بعد اسکن می‌شوند. پیامک‌های ثبت‌نشده را برای ساخت تراکنش لمس کنید.
@@ -88,15 +88,15 @@ export default function SmsTab() {
             <div key={item.id} role={used ? undefined : "button"} tabIndex={used ? undefined : 0}
               onClick={() => { if (!used) { setSmsTemplate(null); setSmsToReview(item); } }}
               onKeyDown={(event) => { if (!used && (event.key === "Enter" || event.key === " ")) { setSmsTemplate(null); setSmsToReview(item); } }}
-              className={`flex items-center gap-3 rounded-xl border px-3.5 py-3 text-start transition-all ${used ? "opacity-60" : "cursor-pointer hover:-translate-y-0.5"}`}
+              className={`flex flex-wrap sm:flex-nowrap items-center gap-3 min-w-0 rounded-xl border px-3.5 py-3 text-start transition-all ${used ? "opacity-60" : "cursor-pointer hover:-translate-y-0.5"}`}
               style={{ borderColor: used ? "var(--fp-border)" : "var(--fp-accent)", background: "var(--fp-bg)" }}>
               <span className="w-9 h-9 rounded-lg grid place-items-center shrink-0" style={{ background: used ? "color-mix(in srgb, var(--fp-mint) 14%, transparent)" : "var(--fp-bg3)", color: used ? "var(--fp-mint)" : "var(--fp-accent)" }}>
                 {used ? <CheckCircle2 className="w-4.5 h-4.5" /> : <Bell className="w-4.5 h-4.5" />}
               </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[12.5px] font-black truncate">{item.parsed.bankLabel} · {item.parsed.accountIdentifier}</p>
-                  <p className="text-[12px] font-black tabular whitespace-nowrap" style={{ color: item.parsed.type === "income" ? "var(--fp-mint)" : "var(--fp-coral)" }}>{item.parsed.type === "income" ? "+" : "−"}{faMoney(item.parsed.amountToman)} تومان</p>
+              <div className="min-w-0 basis-full sm:basis-auto flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                  <p className="min-w-0 text-[12.5px] font-black truncate">{item.parsed.bankLabel} · {item.parsed.accountIdentifier}</p>
+                  <p className="min-w-0 max-w-full text-[12px] font-black tabular whitespace-normal sm:whitespace-nowrap break-words" style={{ color: item.parsed.type === "income" ? "var(--fp-mint)" : "var(--fp-coral)" }}>{item.parsed.type === "income" ? "+" : "−"}{faMoney(item.parsed.amountToman)} تومان</p>
                 </div>
                 <p className="text-[10.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>{item.parsed.dateISO ? faDate(item.parsed.dateISO) : "بدون تاریخ"} · {used ? "ثبت شد" : "ثبت نشده"}</p>
               </div>

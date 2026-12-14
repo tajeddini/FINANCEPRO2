@@ -13,13 +13,10 @@ const namespace = gradle.match(/^\s*namespace\s*=?\s*['"]([^'"]+)['"]/m)?.[1]
 if (!namespace) throw new Error(`Could not determine Android application namespace from ${gradlePath}.`);
 
 let manifest = await readFile(manifestPath, "utf8");
-if (!manifest.includes('android:name="android.app.shortcuts"')) {
-  if (!/<application\b/.test(manifest)) throw new Error(`Could not find <application> in ${manifestPath}.`);
-  manifest = manifest.replace(
-    /<\/application>/,
-    '    <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />\n  </application>',
-  );
-}
+manifest = manifest.replace(
+  /^\s*<meta-data\b[^>]*android:name="android\.app\.shortcuts"[^>]*\/>\s*\n?/gm,
+  "",
+);
 
 if (!manifest.includes('android:scheme="financepro"')) {
   const activityTag = manifest.match(/<activity\b(?=[^>]*android:name=["'][^"']*MainActivity["'])[^>]*>/);
@@ -32,6 +29,14 @@ if (!manifest.includes('android:scheme="financepro"')) {
                 <data android:scheme="financepro" android:host="app" />
             </intent-filter>`;
   manifest = manifest.replace(activityTag[0], `${activityTag[0]}${intentFilter}`);
+}
+
+const mainActivity = manifest.match(/<activity\b[^>]*android:name=["'][^"']*MainActivity["'][^>]*>[\s\S]*?<\/activity>/);
+if (!mainActivity) throw new Error(`Could not find the MainActivity <activity> block in ${manifestPath}.`);
+if (!mainActivity[0].includes('android:name="android.app.shortcuts"')) {
+  const shortcutMetaData = '            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />';
+  const withMetaData = mainActivity[0].replace(/<\/activity>\s*$/, `${shortcutMetaData}\n        </activity>`);
+  manifest = manifest.replace(mainActivity[0], withMetaData);
 }
 
 const shortcuts = `<?xml version="1.0" encoding="utf-8"?>
