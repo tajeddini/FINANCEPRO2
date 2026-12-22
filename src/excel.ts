@@ -341,20 +341,61 @@ export function exportCSV(s: AppState) {
 
 /** ورود CSV — فرمت: date,type,title,category,amount */
 export function parseCSV(text: string, s: AppState): {
-  rows: { date: string; type: "income" | "expense"; title: string; categoryId: string; amount: number }[];
+  rows: { date: string; type: "income" | "expense"; title: string; categoryId: string; amount: number; accountName?: string }[];
   errors: number;
 } {
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim());
-  const rows: { date: string; type: "income" | "expense"; title: string; categoryId: string; amount: number }[] = [];
+  const rows: { date: string; type: "income" | "expense"; title: string; categoryId: string; amount: number; accountName?: string }[] = [];
   let errors = 0;
-  const start = /date\s*,/i.test(lines[0] ?? "") ? 1 : 0;
+  const parseCells = (line: string) => {
+    const cells: string[] = [];
+    let value = "";
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const char = line[i];
+      if (char === '"') {
+        if (quoted && line[i + 1] === '"') {
+          value += '"';
+          i++;
+        } else {
+          quoted = !quoted;
+        }
+      } else if (char === "," && !quoted) {
+        cells.push(value.trim());
+        value = "";
+      } else {
+        value += char;
+      }
+    }
+    cells.push(value.trim());
+    return cells;
+  };
+  const header = parseCells(lines[0] ?? "").map((cell) =>
+    cell.toLocaleLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim());
+  const hasHeader = header.some((cell) => ["date", "تاریخ"].includes(cell));
+  const column = (names: string[], fallback: number) => {
+    if (!hasHeader) return fallback;
+    const index = header.findIndex((cell) => names.includes(cell));
+    return index >= 0 ? index : fallback;
+  };
+  const dateColumn = column(["date", "تاریخ"], 0);
+  const typeColumn = column(["type", "نوع"], 1);
+  const titleColumn = column(["title", "شرح", "عنوان"], 2);
+  const categoryColumn = column(["category", "دسته", "دسته‌بندی"], 3);
+  const amountColumn = column(["amount", "مبلغ"], 4);
+  const accountColumn = column(["account", "account name", "accountname", "حساب", "نام حساب", "حساب بانکی"], -1);
+  const start = hasHeader ? 1 : 0;
   for (let i = start; i < lines.length; i++) {
-    const parts = lines[i].match(/(".*?"|[^,]+)/g)?.map((p) => p.replace(/^"|"$/g, "").trim()) ?? [];
+    const parts = parseCells(lines[i]);
     if (parts.length < 5) {
       errors++;
       continue;
     }
-    const [date, type, title, catName, amount] = parts;
+    const date = parts[dateColumn] ?? "";
+    const type = parts[typeColumn] ?? "";
+    const title = parts[titleColumn] ?? "";
+    const catName = parts[categoryColumn] ?? "";
+    const amount = parts[amountColumn] ?? "";
     const ndate = toEnDigits(date).trim();
     const namount = toEnDigits(amount).replace(/[٬،,\s]/g, "");
     const isIncome = /income|درآمد/i.test(type);
@@ -364,7 +405,12 @@ export function parseCSV(text: string, s: AppState): {
       errors++;
       continue;
     }
-    rows.push({ date: ndate, type: isIncome ? "income" : "expense", title, categoryId: category?.id ?? "", amount: parseFloat(namount) || 0 });
+    const accountName = accountColumn >= 0 ? parts[accountColumn]?.trim() : undefined;
+    rows.push({
+      date: ndate, type: isIncome ? "income" : "expense", title,
+      categoryId: category?.id ?? "", amount: parseFloat(namount) || 0,
+      accountName: accountName || undefined,
+    });
   }
   return { rows, errors };
 }

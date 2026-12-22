@@ -26,6 +26,7 @@ export interface Tx {
   createdAt: number; updatedAt?: number;
   source?: "app" | "bot";
   reimbursable?: boolean; linkedDebtId?: ID;
+  linkedInstallmentId?: ID; linkedInstallmentIndex?: number;
 }
 
 export interface QuickTemplate {
@@ -51,6 +52,7 @@ export interface InstallmentMonth {
   due: string;
   amount: number;
   paidAt?: number;
+  txId?: ID;
 }
 export interface Installment {
   id: ID; title: string; total: number; months: number; amountPerMonth: number;
@@ -771,6 +773,15 @@ export function DataProvider({ userId, fresh = false, children }: {
       if (entry.table === "transactions") {
         const tx = entry.item as Tx;
         tx.updatedAt = Date.now();
+        if (tx.linkedInstallmentId && tx.linkedInstallmentIndex !== undefined) {
+          const installment = d.installments.find((item) => item.id === tx.linkedInstallmentId);
+          const month = installment?.schedule?.[tx.linkedInstallmentIndex];
+          if (installment && month && (!month.txId || month.txId === tx.id)) {
+            month.txId = tx.id;
+            month.paidAt = tx.createdAt || Date.now();
+            installment.paidCount = installment.schedule.filter((item) => !!item.paidAt).length;
+          }
+        }
       }
       d.activity_logs.unshift({ id: uid(), at: Date.now(), text: `«${entry.label}» بازگردانی شد` });
     });

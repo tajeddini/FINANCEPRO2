@@ -84,6 +84,11 @@ export default function SmsTab() {
         {filteredSms.length === 0 && <p className="text-[12px] font-bold text-center py-5" style={{ color: "var(--fp-text3)" }}>پیامکی در این بازه پیدا نشد.</p>}
         {filteredSms.map((item) => {
           const used = item.status === "used";
+          const account = matchAccountByCard(state.accounts, item.parsed.cardTail, item.parsed.accountNo ?? item.parsed.accountIdentifier)
+            ?? matchAccountByBankName(state.accounts, item.raw, item.parsed.bankLabel);
+          const balanceDifference = account && item.parsed.balanceToman !== undefined
+            ? Math.abs(account.balance - item.parsed.balanceToman)
+            : 0;
           return (
             <div key={item.id} role={used ? undefined : "button"} tabIndex={used ? undefined : 0}
               onClick={() => { if (!used) { setSmsTemplate(null); setSmsToReview(item); } }}
@@ -99,6 +104,11 @@ export default function SmsTab() {
                   <p className="min-w-0 max-w-full text-[12px] font-black tabular whitespace-normal sm:whitespace-nowrap break-words" style={{ color: item.parsed.type === "income" ? "var(--fp-mint)" : "var(--fp-coral)" }}>{item.parsed.type === "income" ? "+" : "−"}{faMoney(item.parsed.amountToman)} تومان</p>
                 </div>
                 <p className="text-[10.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>{item.parsed.dateISO ? faDate(item.parsed.dateISO) : "بدون تاریخ"} · {used ? "ثبت شد" : "ثبت نشده"}</p>
+                {!used && account && item.parsed.balanceToman !== undefined && balanceDifference > 10 && (
+                  <p className="text-[10px] font-black mt-1" style={{ color: "var(--fp-coral)" }}>
+                    اختلاف با ماندهٔ پیامک: {faMoney(balanceDifference)} تومان
+                  </p>
+                )}
               </div>
               {used && <button className="icon-btn !w-8 !h-8" title="حذف پیامک ثبت‌شده" onClick={(event) => { event.stopPropagation(); deleteUsedSms(item.id); }}><Trash2 className="w-3.5 h-3.5" /></button>}
               {!used && <button className="btn btn-mint btn-sm shrink-0"

@@ -4,7 +4,7 @@ import { Bot, CalendarDays, Download, PencilLine, Search, Trash2, Upload, X } fr
 import { accById, catById, getTags, sumTx, tagById, useStore, type ID, type Tx } from "../lib/data";
 import { faDate, faMoney, faNum, inRange, uid } from "../lib/utils";
 import { parseCSV, exportCSV, xlsxBytesToCsv } from "../excel";
-import { CatGlyph, Confirm, Empty, PeriodFilter, TInput, TSelect, usePeriod, useToast } from "../ui";
+import { CatGlyph, Confirm, Empty, Field, Modal, PeriodFilter, TInput, TSelect, usePeriod, useToast } from "../ui";
 import { base64ToBytes, base64ToUtf8, isNativePlat, pickFileNative } from "../lib/native-files";
 import { parseTransactionSearch, transactionMatchesSearch } from "../lib/smart-insights";
 import TxModal from "./tx-modal";
@@ -21,6 +21,12 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
   const [payMethodFilter, setPayMethodFilter] = useState<string | "">("");
   const [editing, setEditing] = useState<Tx | null>(null);
   const [confirmDel, setConfirmDel] = useState<Tx | null>(null);
+  const [importDraft, setImportDraft] = useState<{
+    rows: ReturnType<typeof parseCSV>["rows"];
+    errors: number;
+    label: string;
+    accountId: string;
+  } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const range = pf.range;
@@ -35,7 +41,7 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
       .filter((t) => !accountFilter || t.accountId === accountFilter)
       .filter((t) => !payMethodFilter || t.payMethod === payMethodFilter)
       .filter((t) => !q.trim() || transactionMatchesSearch(t, naturalSearch, catById(state, t.categoryId)?.name ?? ""))
-      .sort((a, b) => (b.date + b.createdAt).toString().localeCompare((a.date + a.createdAt).toString()));
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
   }, [state, type, range, catFilter, tagFilter, accountFilter, payMethodFilter, q, naturalSearch]);
 
   const income = sumTx(filtered, "income");
@@ -55,17 +61,37 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
   const applyCsvText = (text: string, label: string) => {
     const { rows, errors } = parseCSV(text, state);
     if (!rows.length) return toast("err", `فایل خوانا نبود${errors ? ` (${faNum(errors)} خط خطا)` : ""}.`);
+    setImportDraft({ rows, errors, label, accountId: "" });
+  };
+
+  const normalizedAccountName = (name: string) => name.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  const getImportedAccount = (name?: string) => {
+    if (!name?.trim()) return undefined;
+    const normalizedName = normalizedAccountName(name);
+    return state.accounts.find((account) => normalizedAccountName(account.name) === normalizedName);
+  };
+
+  const commitImport = () => {
+    if (!importDraft) return;
+    const fallbackAccount = state.accounts.find((account) => account.id === importDraft.accountId);
+    const resolved = importDraft.rows.map((row) => ({ row, account: getImportedAccount(row.accountName) }));
+    if (resolved.some((item) => !item.account) && !fallbackAccount) {
+      return toast("warn", "یک حساب مقصد برای ردیف‌های بدون حسابِ منطبق انتخاب کنید.");
+    }
     mutate((d) => {
-      for (const r of rows) {
+      for (const { row, account } of resolved) {
         d.transactions.unshift({
-          id: uid(), date: r.date, type: r.type, amount: r.amount,
-          title: r.title, categoryId: r.categoryId || d.categories[0]?.id || "", accountId: d.accounts[0]?.id || "",
+          id: uid(), date: row.date, type: row.type, amount: row.amount,
+          title: row.title, categoryId: row.categoryId || d.categories[0]?.id || "",
+          accountId: account?.id ?? fallbackAccount!.id,
           createdAt: Date.now(), source: "app",
         });
       }
-    }, `ورود ${faNum(rows.length)} تراکنش از ${label}`);
-    toast("ok", `${faNum(rows.length)} تراکنش وارد شد${errors ? `، ${faNum(errors)} خط نادیده گرفته شد` : ""}.`);
+    }, `ورود ${faNum(importDraft.rows.length)} تراکنش از ${importDraft.label}`);
+    toast("ok", `${faNum(importDraft.rows.length)} تراکنش وارد شد${importDraft.errors ? `، ${faNum(importDraft.errors)} خط نادیده گرفته شد` : ""}.`);
+    setImportDraft(null);
   };
+  const matchedImportAccountCount = importDraft?.rows.filter((row) => !!getImportedAccount(row.accountName)).length ?? 0;
 
   /* مسیر وب/PWA */
   const onImport = (file: File) => {
@@ -171,10 +197,15 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
         ))}
       </div>
 
-      <div className="card p-4 flex items-center justify-between rise-in" style={{ ["--d" as string]: "100ms" }}>
+      <div className="card p-4 flex flex-wrap items-center justify-between gap-2 rise-in" style={{ ["--d" as string]: "100ms" }}>
         <span className="text-[12px] font-black" style={{ color: "var(--fp-mint)" }}>درآمد: {faMoney(income)}</span>
         <span className="text-[12px] font-black" style={{ color: "var(--fp-coral)" }}>هزینه: {faMoney(expense)}</span>
         <span className="text-[12px] font-black" style={{ color: "var(--fp-accent)" }}>تراز: {faMoney(income - expense)}</span>
+        {q.trim() && !naturalSearch.range && (
+          <p className="basis-full text-[10.5px] font-bold" style={{ color: "var(--fp-text3)" }}>
+            با این جست‌وجو، جمع درآمد و هزینه همهٔ تاریخ‌ها نمایش داده می‌شود؛ بازهٔ انتخاب‌شده اعمال نمی‌شود.
+          </p>
+        )}
       </div>
 
       {groups.length === 0 && <div className="card rise-in"><Empty text="تراکنشی با این فیلترها پیدا نشد." /></div>}
@@ -257,13 +288,52 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
       ))}
 
       <TxModal open={!!editing} onClose={() => setEditing(null)} editing={editing} />
+      <Modal open={!!importDraft} onClose={() => setImportDraft(null)} title="تأیید ورود تراکنش‌ها">
+        {importDraft && (
+          <div className="grid gap-3.5">
+            <p className="text-[12px] font-bold leading-6" style={{ color: "var(--fp-text2)" }}>
+              {faNum(importDraft.rows.length)} ردیف معتبر از فایل {importDraft.label} آمادهٔ ورود است.
+              {matchedImportAccountCount > 0 && ` حساب ${faNum(matchedImportAccountCount)} ردیف با نام حساب فایل شناسایی شد.`}
+              {importDraft.errors > 0 && ` ${faNum(importDraft.errors)} ردیف نامعتبر نادیده گرفته شده است.`}
+            </p>
+            <p className="text-[11px] font-bold leading-5" style={{ color: "var(--fp-text3)" }}>
+              اگر فایل نام حساب داشته باشد، ردیف‌ها با نام حساب منطبق تخصیص می‌یابند؛ حساب زیر برای ردیف‌های بدون نام یا نامنطبق استفاده می‌شود.
+            </p>
+            <Field label="حساب مقصد برای ردیف‌های نامنطبق">
+              <TSelect value={importDraft.accountId} onChange={(event) => setImportDraft({ ...importDraft, accountId: event.target.value })}>
+                <option value="">انتخاب حساب…</option>
+                {state.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </TSelect>
+            </Field>
+            {state.accounts.length === 0 && (
+              <p role="alert" className="text-[11px] font-bold" style={{ color: "var(--fp-coral)" }}>برای ورود، ابتدا یک حساب بسازید.</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button className="btn btn-ghost" onClick={() => setImportDraft(null)}>انصراف</button>
+              <button className="btn btn-gold" onClick={commitImport}>تأیید و ورود</button>
+            </div>
+          </div>
+        )}
+      </Modal>
       <Confirm
         open={!!confirmDel}
         onClose={() => setConfirmDel(null)}
         onYes={() => {
           if (confirmDel) {
+            if (confirmDel.linkedInstallmentId && confirmDel.linkedInstallmentIndex !== undefined) {
+              mutate((draft) => {
+                const installment = draft.installments.find((item) => item.id === confirmDel.linkedInstallmentId);
+                const month = installment?.schedule?.[confirmDel.linkedInstallmentIndex!];
+                if (!installment || !month || (month.txId && month.txId !== confirmDel.id)) return;
+                month.paidAt = undefined;
+                month.txId = undefined;
+                installment.paidCount = installment.schedule.filter((entry) => !!entry.paidAt).length;
+              }, "پرداخت قسط پس از حذف تراکنش باز شد");
+            }
             trashItem("transactions", confirmDel.id, confirmDel.note || confirmDel.title);
-            toast("warn", "حذف شد — تا ۳۰ روز از سطل زباله قابل بازگردانی است.");
+            toast("warn", confirmDel.linkedInstallmentId
+              ? "تراکنش حذف شد و پرداخت قسط دوباره در دسترس است."
+              : "حذف شد — تا ۳۰ روز از سطل زباله قابل بازگردانی است.");
           }
         }}
         title="حذف تراکنش"

@@ -323,18 +323,20 @@ export function enqueuePendingSms(raw: string, timestamp = Date.now(), scanFromD
   if (!parsed) return null;
 
   const pending: PendingSmsTransaction = {
-    id: parsed.id,
+    id: stableSmsId(normalizeSmsText(raw), timestamp),
     raw,
     parsed,
     createdAt: timestamp,
     status: "pending",
   };
+  parsed.id = pending.id;
 
   const list = loadPendingSms();
-  if (!list.some((item) => item.raw === raw)) {
-    list.unshift(pending);
-    savePendingSms(list);
-  }
+  const existing = list.find((item) =>
+    item.id === pending.id || normalizeSmsText(item.raw) === normalizeSmsText(raw));
+  if (existing) return existing;
+  list.unshift(pending);
+  savePendingSms(list);
   window.dispatchEvent(new CustomEvent("fp-open-sms-review", { detail: { pending } }));
   return pending;
 }
@@ -364,8 +366,12 @@ export async function scanInboxForBankMessages(scanFromDate = todayISO()): Promi
     const parsed = parseBankSMS(body, messageDate);
     if (!parsed) continue;
 
-    const id = stableSmsId(body, messageDate);
-    if (current.some((entry) => entry.id === id || entry.raw === body)) continue;
+    const normalizedBody = normalizeSmsText(body);
+    const id = stableSmsId(normalizedBody, messageDate);
+    if (
+      current.some((entry) => entry.id === id || normalizeSmsText(entry.raw) === normalizedBody) ||
+      list.some((entry) => entry.id === id || normalizeSmsText(entry.raw) === normalizedBody)
+    ) continue;
 
     parsed.id = id;
     const item: PendingSmsTransaction = {

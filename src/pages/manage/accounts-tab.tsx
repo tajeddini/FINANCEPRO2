@@ -253,9 +253,14 @@ export default function AccountsTab({ orphanReassignRequest }: { orphanReassignR
       >
         <div className="grid gap-3.5">
           {reassignment?.kind === "entity" && (
-            <p className="text-[12px] font-bold leading-6" style={{ color: "var(--fp-text2)" }}>
-              «{reassignment.label}» این موارد را دارد: {referenceDescription}. همه به مورد انتخاب‌شده منتقل می‌شوند و سپس مورد قبلی حذف می‌شود.
-            </p>
+            <>
+              <p className="text-[12px] font-bold leading-6" style={{ color: "var(--fp-text2)" }}>
+                «{reassignment.label}» این موارد را دارد: {referenceDescription}. همه به مورد انتخاب‌شده منتقل می‌شوند و سپس مورد قبلی حذف می‌شود.
+              </p>
+              <p role="alert" className="text-[11px] font-bold leading-5" style={{ color: "var(--fp-coral)" }}>
+                موجودی اولیهٔ این حساب به حساب مقصد اضافه می‌شود و با بازگردانی حساب حذف‌شده از سطل زباله، این ادغام خودکار برگردانده نمی‌شود.
+              </p>
+            </>
           )}
           {reassignment?.kind === "orphans" && (
             <p className="text-[12px] font-bold leading-6" style={{ color: "var(--fp-text2)" }}>

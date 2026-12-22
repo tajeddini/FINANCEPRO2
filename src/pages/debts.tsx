@@ -49,10 +49,16 @@ export default function DebtsPage() {
             x.months !== base.months ||
             x.amountPerMonth !== base.amountPerMonth ||
             x.total !== base.total;
-          const paidCount = Math.min(x.paidCount, months);
+          const previousSchedule = x.schedule ?? [];
           Object.assign(x, base);
-          if (scheduleChanged) x.schedule = buildSchedule(base, paidCount);
-          x.paidCount = paidCount;
+          if (scheduleChanged) {
+            x.schedule = buildSchedule(base, 0).map((month, index) => ({
+              ...month,
+              paidAt: previousSchedule[index]?.paidAt,
+              txId: previousSchedule[index]?.txId,
+            }));
+          }
+          x.paidCount = x.schedule.filter((month) => !!month.paidAt).length;
         }
       }, `قسط «${title}» ویرایش شد`);
       toast("ok", "قسط ویرایش شد.");
@@ -79,10 +85,13 @@ export default function DebtsPage() {
       const catId = x.categoryId ?? d.categories.find((c) => c.name === "متفرقه")?.id ?? d.categories.find((c) => c.type === "expense")?.id ?? "";
       const acc = d.accounts.find((a) => a.id === accId);
       const method = acc && /کارت/.test(acc.type) ? "کارت" : "شبا";
+      const txId = uid();
+      m.txId = txId;
       d.transactions.unshift({
-        id: uid(), date: todayISO(), type: "expense",
+        id: txId, date: todayISO(), type: "expense",
         amount: m.amount, title: `قسط ${faNum(idx + 1)} «${x.title}»`, categoryId: catId,
         accountId: accId, payMethod: method, createdAt: Date.now(), source: "app",
+        linkedInstallmentId: x.id, linkedInstallmentIndex: idx,
       });
     }, `قسط ${faNum(idx + 1)} «${inst.title}» پرداخت شد`);
     toast("ok", `قسط ${faNum(idx + 1)} از «${accName}» پرداخت و به‌عنوان تراکنش ثبت شد.`);
@@ -219,7 +228,13 @@ export default function DebtsPage() {
                         <button className="btn btn-ghost btn-sm" onClick={() => setQr(d.person)} title="QR درخواست وجه"><QrCode className="w-4 h-4" /></button>
                       )}
                       <EditBtn onClick={() => setEditDebt({ id: d.id, kind: d.kind, person: d.person, amount: d.amount, paid: d.paid, due: d.due, note: d.note })} />
-                      <DeleteBtn onClick={() => { trashItem("debts", d.id, `${d.kind === "debt" ? "بدهی" : d.kind === "credit" ? "طلب" : "امانت"} ${d.person}`); toast("warn", "حذف شد — تا ۳۰ روز از سطل زباله قابل بازگردانی است."); }} />
+                      <DeleteBtn onClick={() => {
+                        const hasLinkedTransactions = !!d.linkedTransactionId || state.transactions.some((transaction) => transaction.linkedDebtId === d.id);
+                        trashItem("debts", d.id, `${d.kind === "debt" ? "بدهی" : d.kind === "credit" ? "طلب" : "امانت"} ${d.person}`);
+                        toast("warn", hasLinkedTransactions
+                          ? "حذف شد؛ تراکنش‌های مرتبط در بخش تراکنش‌ها باقی می‌مانند تا موجودی حساب دقیق بماند."
+                          : "حذف شد — تا ۳۰ روز از سطل زباله قابل بازگردانی است.");
+                      }} />
                     </div>
                   </div>
                 </div>
@@ -246,7 +261,14 @@ export default function DebtsPage() {
                       <p className="text-[14px] font-black flex items-center gap-2 min-w-0"><Repeat className="w-4 h-4 shrink-0" style={{ color: "var(--fp-accent)" }} /> <span className="truncate">{x.title}</span></p>
                       <div className="flex gap-1.5 shrink-0">
                         <EditBtn onClick={() => setInstForm({ id: x.id, title: x.title, total: String(x.total), months: String(x.months), amountPerMonth: String(x.amountPerMonth), start: x.start, accountId: x.accountId, categoryId: x.categoryId ?? "" })} />
-                        <DeleteBtn onClick={() => { trashItem("installments", x.id, x.title); toast("warn", "حذف شد — تا ۳۰ روز از سطل زباله قابل بازگردانی است."); }} />
+                        <DeleteBtn onClick={() => {
+                          const hasLinkedTransactions = x.schedule.some((month) => !!month.txId) ||
+                            state.transactions.some((transaction) => transaction.linkedInstallmentId === x.id);
+                          trashItem("installments", x.id, x.title);
+                          toast("warn", hasLinkedTransactions
+                            ? "قسط حذف شد؛ تراکنش‌های پرداخت آن در بخش تراکنش‌ها باقی می‌مانند و موجودی حساب را حفظ می‌کنند."
+                            : "حذف شد — تا ۳۰ روز از سطل زباله قابل بازگردانی است.");
+                        }} />
                       </div>
                     </div>
                     <div className="flex justify-between text-[11.5px] font-bold mb-1.5">
@@ -364,7 +386,12 @@ export default function DebtsPage() {
           <div className="grid gap-3.5">
             <Field label="شخص"><TInput value={editDebt.person} onChange={(e) => setEditDebt({ ...editDebt, person: e.target.value })} /></Field>
             <Field label="مبلغ کل (تومان)"><AmountInput value={String(editDebt.amount)} onChange={(v) => setEditDebt({ ...editDebt, amount: Number(v) || 0 })} /></Field>
-            <Field label={editDebt.kind === "custody" ? "بازگردانده‌شده تاکنون (تومان)" : "پرداخت‌شده تاکنون (تومان)"}><AmountInput value={String(editDebt.paid)} onChange={(v) => setEditDebt({ ...editDebt, paid: Number(v) || 0 })} /></Field>
+            <Field
+              label={editDebt.kind === "custody" ? "بازگردانده‌شده تاکنون (تومان)" : "پرداخت‌شده تاکنون (تومان)"}
+              hint="ویرایش این مبلغ تراکنش بانکی ایجاد یا حذف نمی‌کند؛ برای تغییر موجودی حساب از «پرداخت» یا «دریافت» استفاده کنید."
+            >
+              <AmountInput value={String(editDebt.paid)} onChange={(v) => setEditDebt({ ...editDebt, paid: Number(v) || 0 })} />
+            </Field>
             {editDebt.kind !== "custody" && <Field label="سررسید (شمسی)"><JalaliPicker value={editDebt.due ?? todayISO()} onChange={(v) => setEditDebt({ ...editDebt, due: v })} /></Field>}
             <Field label="یادداشت"><TInput value={editDebt.note ?? ""} onChange={(e) => setEditDebt({ ...editDebt, note: e.target.value })} /></Field>
             <div className="flex justify-end gap-2 mt-1">
