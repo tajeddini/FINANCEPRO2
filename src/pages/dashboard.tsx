@@ -114,16 +114,16 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
 
   const spark = useMemo(() => {
     const pts: number[] = [];
-    let run = 0;
-    for (let i = 29; i >= 0; i--) {
+    let balance = total;
+    for (let i = 0; i < 30; i++) {
       const d = new Date(); d.setDate(d.getDate() - i);
       const iso = localISODate(d);
+      pts.push(balance);
       const day = state.transactions.filter((x) => x.date === iso);
-      run += day.filter((x) => x.type === "income").reduce((a, x) => a + x.amount, 0)
+      balance -= day.filter((x) => x.type === "income").reduce((a, x) => a + x.amount, 0)
         - day.filter((x) => x.type === "expense").reduce((a, x) => a + x.amount, 0);
-      pts.push(run + total);
     }
-    return pts;
+    return pts.reverse();
   }, [state.transactions, total]);
 
   const recent = [...state.transactions].sort((a, b) => (b.date + b.createdAt).toString().localeCompare((a.date + a.createdAt).toString())).slice(0, 6);

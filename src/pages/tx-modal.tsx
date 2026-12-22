@@ -186,15 +186,31 @@ export default function TxModal({
     }
     setPendingWarning(null);
     if (editing) {
+      const detachingLinkedDebt = !!editing.linkedDebtId && (type !== "expense" || !reimbursable);
       mutate((d) => {
         const t = d.transactions.find((x) => x.id === editing.id);
-        if (t) Object.assign(t, {
-          title: label, note: note.trim() || undefined, tag: tag || undefined, amount: amt,
-          type, categoryId, accountId, date, payMethod: pay,
-          reimbursable: type === "expense" && reimbursable ? true : undefined,
-        });
+        if (t) {
+          const linkedDebtId = t.linkedDebtId;
+          const isSettlement = t.note === "تسویهٔ بدهی" || t.note === "دریافت طلب";
+          Object.assign(t, {
+            title: label, note: note.trim() || undefined, tag: tag || undefined, amount: amt,
+            type, categoryId, accountId, date, payMethod: pay,
+            reimbursable: type === "expense" && reimbursable ? true : undefined,
+            linkedDebtId: detachingLinkedDebt ? undefined : linkedDebtId,
+          });
+          if (linkedDebtId && !detachingLinkedDebt && !isSettlement) {
+            const debt = d.debts.find((item) => item.id === linkedDebtId);
+            if (debt) {
+              debt.amount = amt;
+              debt.paid = Math.min(debt.paid, amt);
+            }
+          }
+        }
       }, `تراکنش «${label}» ویرایش شد`);
       toast("ok", "تراکنش ویرایش شد.");
+      if (detachingLinkedDebt) {
+        toast("warn", "ارتباط تراکنش با طلب قطع شد؛ بدهی مرتبط در بخش بدهی‌ها خودکار حذف نشده و می‌توانید آن را بررسی کنید.");
+      }
       if (type === "expense" && !reimbursable) budgetCheck(amt, categoryId, date, editing.id);
       handleClose();
       return;

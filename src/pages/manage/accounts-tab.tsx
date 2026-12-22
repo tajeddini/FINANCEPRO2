@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { getReferences, trashInDraft, useStore } from "../../lib/data";
-import { faMoney, faNum, uid } from "../../lib/utils";
-import { AmountInput, CatGlyph, DeleteBtn, EditBtn, Field, Modal, TInput, TSelect, useToast } from "../../ui";
+import { faDate, faMoney, faNum, todayISO, uid } from "../../lib/utils";
+import { AmountInput, CatGlyph, DeleteBtn, EditBtn, Field, JalaliPicker, Modal, TInput, TSelect, useToast } from "../../ui";
 import { referenceSummary } from "./reference-summary";
 
 type ReassignmentDialog =
@@ -12,6 +12,7 @@ export default function AccountsTab({ orphanReassignRequest }: { orphanReassignR
   const { state, mutate, trashItem, orphanCount } = useStore();
   const toast = useToast();
   const [form, setForm] = useState<{ id?: string; name: string; type: string; initial: string; color: string; smsIdentifier: string } | null>(null);
+  const [transferForm, setTransferForm] = useState<{ from: string; to: string; amount: string; date: string; note: string } | null>(null);
   const [reassignment, setReassignment] = useState<ReassignmentDialog | null>(null);
   const [targetId, setTargetId] = useState("");
   const lastOrphanRequestRef = useRef(0);
@@ -113,7 +114,10 @@ export default function AccountsTab({ orphanReassignRequest }: { orphanReassignR
           }}>انتقال به حساب موجود</button>
         </div>
       )}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <button className="btn btn-ghost btn-sm" disabled={state.accounts.length < 2} onClick={() => setTransferForm({
+          from: state.accounts[0]?.id ?? "", to: state.accounts[1]?.id ?? "", amount: "", date: todayISO(), note: "",
+        })}>انتقال بین حساب‌ها</button>
         <button className="btn btn-gold btn-sm" onClick={() => setForm({ name: "", type: "کارت بانکی", initial: "0", color: "#57d9a3", smsIdentifier: "" })}><Plus className="w-4 h-4" strokeWidth={3} /> حساب جدید</button>
       </div>
       {state.accounts.map((a) => (
@@ -130,6 +134,71 @@ export default function AccountsTab({ orphanReassignRequest }: { orphanReassignR
           </span>
         </div>
       ))}
+      <div className="grid gap-2">
+        <h2 className="text-[13px] font-black">انتقال‌های اخیر</h2>
+        {state.transfers.length === 0 ? (
+          <div className="card"><p className="p-4 text-[11px] font-bold" style={{ color: "var(--fp-text3)" }}>هنوز انتقالی ثبت نشده است.</p></div>
+        ) : (
+          [...state.transfers].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map((transfer) => {
+            const from = state.accounts.find((account) => account.id === transfer.from)?.name ?? "حساب حذف‌شده";
+            const to = state.accounts.find((account) => account.id === transfer.to)?.name ?? "حساب حذف‌شده";
+            return (
+              <div key={transfer.id} className="card p-3.5 flex flex-wrap items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12px] font-black truncate">از {from} به {to}</p>
+                  <p className="text-[10.5px] font-bold mt-0.5" style={{ color: "var(--fp-text3)" }}>
+                    {faDate(transfer.date)}{transfer.note ? ` · ${transfer.note}` : ""}
+                  </p>
+                </div>
+                <span className="text-[12px] font-black tabular whitespace-nowrap" style={{ color: "var(--fp-accent)" }}>{faMoney(transfer.amount)}</span>
+                <DeleteBtn onClick={() => {
+                  trashItem("transfers", transfer.id, transfer.note || `${from} به ${to}`);
+                  toast("warn", "انتقال حذف شد — موجودی حساب‌ها به‌روز شد.");
+                }} />
+              </div>
+            );
+          })
+        )}
+      </div>
+      {transferForm && (
+        <Modal open onClose={() => setTransferForm(null)} title="انتقال بین حساب‌ها">
+          <div className="grid gap-3.5">
+            <Field label="از حساب">
+              <TSelect value={transferForm.from} onChange={(event) => {
+                const from = event.target.value;
+                setTransferForm({ ...transferForm, from, to: from === transferForm.to ? state.accounts.find((account) => account.id !== from)?.id ?? "" : transferForm.to });
+              }}>
+                {state.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </TSelect>
+            </Field>
+            <Field label="به حساب">
+              <TSelect value={transferForm.to} onChange={(event) => setTransferForm({ ...transferForm, to: event.target.value })}>
+                {state.accounts.filter((account) => account.id !== transferForm.from).map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </TSelect>
+            </Field>
+            <Field label="مبلغ (تومان)"><AmountInput value={transferForm.amount} onChange={(amount) => setTransferForm({ ...transferForm, amount })} /></Field>
+            <Field label="تاریخ"><JalaliPicker value={transferForm.date} onChange={(date) => setTransferForm({ ...transferForm, date })} /></Field>
+            <Field label="یادداشت (اختیاری)"><TInput value={transferForm.note} onChange={(event) => setTransferForm({ ...transferForm, note: event.target.value })} /></Field>
+            <div className="flex justify-end gap-2 mt-1">
+              <button className="btn btn-ghost" onClick={() => setTransferForm(null)}>انصراف</button>
+              <button className="btn btn-gold" onClick={() => {
+                const amount = Number(transferForm.amount) || 0;
+                if (!state.accounts.some((account) => account.id === transferForm.from)) return toast("warn", "حساب مبدأ را انتخاب کنید.");
+                if (!state.accounts.some((account) => account.id === transferForm.to) || transferForm.to === transferForm.from) return toast("warn", "حساب مقصد باید با مبدأ متفاوت باشد.");
+                if (amount <= 0) return toast("warn", "مبلغ انتقال باید بزرگ‌تر از صفر باشد.");
+                mutate((draft) => {
+                  draft.transfers.push({
+                    id: uid(), from: transferForm.from, to: transferForm.to, amount,
+                    date: transferForm.date, note: transferForm.note.trim() || undefined,
+                  });
+                }, "انتقال بین حساب‌ها ثبت شد");
+                toast("ok", "انتقال ثبت شد و موجودی حساب‌ها به‌روز شد.");
+                setTransferForm(null);
+              }}>ثبت انتقال</button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {form && (
         <Modal open onClose={() => setForm(null)} title={form.id ? "ویرایش حساب" : "حساب جدید"}>
           <div className="grid gap-3.5">

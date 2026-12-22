@@ -326,6 +326,9 @@ export default function DebtsPage() {
             </Field>
           </div>
         )}
+        <p className="mt-3 text-[11px] font-bold leading-5" style={{ color: "var(--fp-text3)" }}>
+          تسویهٔ بدهی یا طلب موجودی حساب را به‌روز می‌کند، اما به‌عنوان درآمد یا هزینهٔ جدید شمرده نمی‌شود.
+        </p>
         <div className="flex justify-end gap-2 mt-5">
           <button className="btn btn-ghost" onClick={() => setPayFor(null)}>انصراف</button>
           <button className="btn btn-mint" onClick={() => {
@@ -343,11 +346,11 @@ export default function DebtsPage() {
                 id: uid(), date: todayISO(),
                 type: isDebt ? "expense" : "income", amount: v,
                 title: isDebt ? `پرداخت بدهی به ${payFor?.person}` : `دریافت طلب از ${payFor?.person}`,
-                note: "تسویهٔ بدهی/طلب",
+                note: isDebt ? "تسویهٔ بدهی" : "دریافت طلب",
                 categoryId: cat?.id ?? "", accountId: targetAccountId,
                 payMethod: "کارت", createdAt: Date.now(), source: "app",
-                reimbursable: linkedReimbursement || undefined,
-                linkedDebtId: linkedReimbursement ? x?.id : undefined,
+                reimbursable: true,
+                linkedDebtId: x?.id,
               });
             }, isDebt ? `پرداخت ${faMoney(v)} به ${payFor?.person}` : `دریافت ${faMoney(v)} از ${payFor?.person}`);
             toast("ok", "ثبت شد و تراکنش آن در حساب نشست.");
