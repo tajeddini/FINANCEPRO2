@@ -95,6 +95,6 @@ export async function parseTransactionText(
       content: `امروز شمسی: ${todayJalali}\nتبدیل تاریخ‌های نسبی به ISO: ${JSON.stringify(dateFacts())}\nدسته‌های مجاز: ${JSON.stringify(categories.map(({ id, name, type }) => ({ id, name, type })))}\nحساب‌های مجاز: ${JSON.stringify(accounts.map(({ id, name, type }) => ({ id, name, type })))}\nمتن کاربر: ${input}`,
     },
   ];
-  const response = await callAI(messages, prefs, { maxTokens: 600, responseFormat: "json_object" });
+  const response = await callAI(messages, prefs, { responseFormat: "json_object" });
   return parseDraft(response, categories, accounts);
 }

@@ -140,7 +140,7 @@ export async function callAI(
           body: JSON.stringify({
             model,
             messages,
-            max_tokens: options.maxTokens ?? 1200,
+            ...(options.maxTokens !== undefined ? { max_tokens: options.maxTokens } : {}),
             temperature: 0.4,
             ...(includeResponseFormat && options.responseFormat
               ? { response_format: { type: options.responseFormat } }
@@ -200,7 +200,7 @@ export async function callAI(
         : "";
     const text = messageText || choice?.text?.trim();
     if (!text) {
-      throw new Error("محتوای متنی از مدل دریافت نشد؛ تعداد توکن‌ها را افزایش دهید یا مدلی غیر استدلالی انتخاب کنید.");
+      throw new Error("پاسخی از مدل دریافت نشد؛ ممکن است مدل انتخاب‌شده محدودیت یا مشکل موقتی داشته باشد، مدل دیگری را امتحان کنید.");
     }
     return text;
   } catch (error) {

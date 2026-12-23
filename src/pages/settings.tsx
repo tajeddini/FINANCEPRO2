@@ -133,7 +133,6 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
       await callAI(
         [{ role: "user", content: "فقط بنویس: اتصال موفق است." }],
         { aiApiUrl, aiApiKey, aiModel },
-        { maxTokens: 256 },
       );
       setAiTestMessage("اتصال موفق بود؛ پاسخ از مدل دریافت شد.");
       setAiTestOk(true);

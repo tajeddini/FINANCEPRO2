@@ -255,7 +255,7 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
           role: "user",
           content: `خلاصهٔ مالی تجمیعی:\n${buildFinancialContext(state)}\n\nپرسش:\n${userQuestion}\n\n(پاسخ را فقط به فارسی بنویس.)`,
         },
-      ], state.prefs, { maxTokens: 1500 });
+      ], state.prefs);
       setAiAnswers((answers) => [...answers, { question: userQuestion, answer }]);
       setQuestion("");
     } catch (error) {
