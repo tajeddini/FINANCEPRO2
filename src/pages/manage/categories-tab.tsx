@@ -64,6 +64,9 @@ export default function CategoriesTab() {
     ? state.categories.filter((item) => item.id !== deleteCategory.id &&
       item.type === state.categories.find((source) => source.id === deleteCategory.id)?.type)
     : [];
+  const formHasReferences = form?.id
+    ? Object.values(getReferences(state, "categories", form.id)).some((count) => count > 0)
+    : false;
   return (
     <div className="grid gap-3">
       <div className="flex justify-end">
@@ -87,10 +90,19 @@ export default function CategoriesTab() {
           <div className="grid gap-3.5">
             <Field label="نام دسته"><TInput value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثلاً: خوراک" /></Field>
             <Field label="نوع">
-              <TSelect value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as "income" | "expense" })}>
+              <TSelect
+                value={form.type}
+                disabled={formHasReferences}
+                onChange={(e) => setForm({ ...form, type: e.target.value as "income" | "expense" })}
+              >
                 <option value="expense">هزینه</option>
                 <option value="income">درآمد</option>
               </TSelect>
+              {formHasReferences && (
+                <span className="text-[10.5px] font-bold" style={{ color: "var(--fp-text3)" }}>
+                  نوع دسته‌ای که تراکنش یا بودجهٔ متصل دارد قابل تغییر نیست.
+                </span>
+              )}
             </Field>
             <Field label="آیکون">
               <div className="flex flex-wrap gap-1.5">
@@ -118,7 +130,11 @@ export default function CategoriesTab() {
                 if (form.id) {
                   mutate((d) => {
                     const c = d.categories.find((x) => x.id === form.id);
-                    if (c) Object.assign(c, { name: form.name.trim(), type: form.type, color: form.color, icon: form.icon });
+                    if (c) Object.assign(c, {
+                      name: form.name.trim(),
+                      type: Object.values(getReferences(d, "categories", form.id!)).some((count) => count > 0) ? c.type : form.type,
+                      color: form.color, icon: form.icon,
+                    });
                   }, `دستهٔ «${form.name.trim()}» ویرایش شد`);
                 } else {
                   mutate((d) => {

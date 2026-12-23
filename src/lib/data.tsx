@@ -25,7 +25,7 @@ export interface Tx {
   note?: string; tag?: ID; categoryId: ID; accountId: ID; payMethod?: string;
   createdAt: number; updatedAt?: number;
   source?: "app" | "bot";
-  reimbursable?: boolean; linkedDebtId?: ID;
+  reimbursable?: boolean; linkedDebtId?: ID; isDebtSettlement?: boolean;
   linkedInstallmentId?: ID; linkedInstallmentIndex?: number;
 }
 
@@ -773,6 +773,12 @@ export function DataProvider({ userId, fresh = false, children }: {
       if (entry.table === "transactions") {
         const tx = entry.item as Tx;
         tx.updatedAt = Date.now();
+        const isDebtSettlement = tx.isDebtSettlement === true ||
+          tx.note === "تسویهٔ بدهی" || tx.note === "دریافت طلب";
+        if (isDebtSettlement && tx.linkedDebtId) {
+          const debt = d.debts.find((item) => item.id === tx.linkedDebtId);
+          if (debt) debt.paid = Math.min(debt.amount, Math.max(0, debt.paid + tx.amount));
+        }
         if (tx.linkedInstallmentId && tx.linkedInstallmentIndex !== undefined) {
           const installment = d.installments.find((item) => item.id === tx.linkedInstallmentId);
           const month = installment?.schedule?.[tx.linkedInstallmentIndex];

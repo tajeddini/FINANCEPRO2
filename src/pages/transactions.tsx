@@ -1,7 +1,7 @@
 /* ---------- صفحهٔ تراکنش‌ها ---------- */
 import { useMemo, useRef, useState } from "react";
 import { Bot, CalendarDays, Download, PencilLine, Search, Trash2, Upload, X } from "lucide-react";
-import { accById, catById, getTags, sumTx, tagById, useStore, type ID, type Tx } from "../lib/data";
+import { accById, catById, getTags, sumTx, tagById, trashInDraft, useStore, type ID, type Tx } from "../lib/data";
 import { faDate, faMoney, faNum, inRange, uid } from "../lib/utils";
 import { parseCSV, exportCSV, xlsxBytesToCsv } from "../excel";
 import { CatGlyph, Confirm, Empty, Field, Modal, PeriodFilter, TInput, TSelect, usePeriod, useToast } from "../ui";
@@ -10,7 +10,7 @@ import { parseTransactionSearch, transactionMatchesSearch } from "../lib/smart-i
 import TxModal from "./tx-modal";
 
 export default function TransactionsPage({ initQuery, initCat }: { initQuery?: string; initCat?: string }) {
-  const { state, mutate, trashItem } = useStore();
+  const { state, mutate } = useStore();
   const toast = useToast();
   const pf = usePeriod("thisMonth");
   const [type, setType] = useState<"all" | "income" | "expense">("all");
@@ -320,20 +320,29 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
         onClose={() => setConfirmDel(null)}
         onYes={() => {
           if (confirmDel) {
-            if (confirmDel.linkedInstallmentId && confirmDel.linkedInstallmentIndex !== undefined) {
-              mutate((draft) => {
+            const isDebtSettlement = confirmDel.isDebtSettlement === true ||
+              confirmDel.note === "تسویهٔ بدهی" || confirmDel.note === "دریافت طلب";
+            mutate((draft) => {
+              if (isDebtSettlement && confirmDel.linkedDebtId) {
+                const debt = draft.debts.find((item) => item.id === confirmDel.linkedDebtId);
+                if (debt) debt.paid = Math.max(0, debt.paid - confirmDel.amount);
+              }
+              if (confirmDel.linkedInstallmentId && confirmDel.linkedInstallmentIndex !== undefined) {
                 const installment = draft.installments.find((item) => item.id === confirmDel.linkedInstallmentId);
                 const month = installment?.schedule?.[confirmDel.linkedInstallmentIndex!];
-                if (!installment || !month || (month.txId && month.txId !== confirmDel.id)) return;
-                month.paidAt = undefined;
-                month.txId = undefined;
-                installment.paidCount = installment.schedule.filter((entry) => !!entry.paidAt).length;
-              }, "پرداخت قسط پس از حذف تراکنش باز شد");
-            }
-            trashItem("transactions", confirmDel.id, confirmDel.note || confirmDel.title);
+                if (installment && month && (!month.txId || month.txId === confirmDel.id)) {
+                  month.paidAt = undefined;
+                  month.txId = undefined;
+                  installment.paidCount = installment.schedule.filter((entry) => !!entry.paidAt).length;
+                }
+              }
+              trashInDraft(draft, "transactions", confirmDel.id, confirmDel.note || confirmDel.title);
+            }, "تراکنش حذف شد و پیوندهای مالی به‌روز شدند");
             toast("warn", confirmDel.linkedInstallmentId
               ? "تراکنش حذف شد و پرداخت قسط دوباره در دسترس است."
-              : "حذف شد — تا ۳۰ روز از سطل زباله قابل بازگردانی است.");
+              : isDebtSettlement
+                ? "تسویه حذف شد و مبلغ آن از پرداخت‌شدهٔ بدهی/طلب کم شد."
+                : "حذف شد — تا ۳۰ روز از سطل زباله قابل بازگردانی است.");
           }
         }}
         title="حذف تراکنش"

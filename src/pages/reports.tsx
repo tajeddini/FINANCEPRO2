@@ -139,6 +139,8 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
   const range = pf.range;
   const monthTxs = state.transactions.filter((x) => inRange(x.date, range));
 
+  const currentMonthRange = jalaliMonthRange(t.jy, t.jm);
+  const currentMonthTxs = state.transactions.filter((x) => inRange(x.date, currentMonthRange));
   const lastMonth = addJalaliMonths(t.jy, t.jm, -1);
   const lastRange = jalaliMonthRange(lastMonth.jy, lastMonth.jm);
   const lastMonthTxs = state.transactions.filter((x) => inRange(x.date, lastRange));
@@ -155,7 +157,7 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
     }));
   }, [forecast]);
 
-  /* مقایسهٔ ماهانه: این ماه در برابر ماه قبل، بر اساس دسته */
+  /* مقایسهٔ ماه تقویمی جاری در برابر ماه شمسی قبل، مستقل از بازهٔ گزارش */
   const comparison = useMemo(() => {
     const sumBy = (arr: AppState["transactions"]) => {
       const m = new Map<string, number>();
@@ -165,14 +167,14 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
       }
       return m;
     };
-    const cur = sumBy(monthTxs);
+    const cur = sumBy(currentMonthTxs);
     const prev = sumBy(lastMonthTxs);
     const names = [...new Set([...cur.keys(), ...prev.keys()])];
     return names
       .map((name) => ({ name, cur: cur.get(name) ?? 0, prev: prev.get(name) ?? 0 }))
       .sort((a, b) => b.cur - a.cur)
       .slice(0, 6);
-  }, [monthTxs, lastMonthTxs, state]);
+  }, [currentMonthTxs, lastMonthTxs, state]);
 
   /* گزارش هوشمند */
   const [reportOpen, setReportOpen] = useState(false);

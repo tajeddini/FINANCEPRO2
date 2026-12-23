@@ -186,19 +186,27 @@ export default function TxModal({
     }
     setPendingWarning(null);
     if (editing) {
-      const detachingLinkedDebt = !!editing.linkedDebtId && (type !== "expense" || !reimbursable);
+      const isSettlement = editing.isDebtSettlement === true ||
+        editing.note === "تسویهٔ بدهی" || editing.note === "دریافت طلب";
+      const detachingLinkedDebt = !!editing.linkedDebtId && !isSettlement && (type !== "expense" || !reimbursable);
       mutate((d) => {
         const t = d.transactions.find((x) => x.id === editing.id);
         if (t) {
           const linkedDebtId = t.linkedDebtId;
-          const isSettlement = t.note === "تسویهٔ بدهی" || t.note === "دریافت طلب";
+          const wasSettlement = t.isDebtSettlement === true ||
+            t.note === "تسویهٔ بدهی" || t.note === "دریافت طلب";
+          const previousAmount = t.amount;
           Object.assign(t, {
             title: label, note: note.trim() || undefined, tag: tag || undefined, amount: amt,
             type, categoryId, accountId, date, payMethod: pay,
-            reimbursable: type === "expense" && reimbursable ? true : undefined,
+            reimbursable: wasSettlement || (type === "expense" && reimbursable) ? true : undefined,
             linkedDebtId: detachingLinkedDebt ? undefined : linkedDebtId,
+            isDebtSettlement: wasSettlement || undefined,
           });
-          if (linkedDebtId && !detachingLinkedDebt && !isSettlement) {
+          if (linkedDebtId && !detachingLinkedDebt && wasSettlement) {
+            const debt = d.debts.find((item) => item.id === linkedDebtId);
+            if (debt) debt.paid = Math.min(debt.amount, Math.max(0, debt.paid + (amt - previousAmount)));
+          } else if (linkedDebtId && !detachingLinkedDebt) {
             const debt = d.debts.find((item) => item.id === linkedDebtId);
             if (debt) {
               debt.amount = amt;

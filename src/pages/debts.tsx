@@ -373,6 +373,7 @@ export default function DebtsPage() {
                 payMethod: "کارت", createdAt: Date.now(), source: "app",
                 reimbursable: true,
                 linkedDebtId: x?.id,
+                isDebtSettlement: true,
               });
             }, isDebt ? `پرداخت ${faMoney(v)} به ${payFor?.person}` : `دریافت ${faMoney(v)} از ${payFor?.person}`);
             toast("ok", "ثبت شد و تراکنش آن در حساب نشست.");
