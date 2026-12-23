@@ -10,7 +10,7 @@ import {
 } from "../lib/cloud";
 import { applyAccent, THEMES } from "../lib/themes";
 import { Field, TInput, TSelect, useToast } from "../ui";
-import { callAI, validateAiEndpoint } from "../lib/ai";
+import { callAI, fetchOpenRouterFreeModels, validateAiEndpoint, type OpenRouterFreeModel } from "../lib/ai";
 import { sanitizeStateForExport } from "../lib/backup-sanitize";
 import { base64ToUtf8, isNativePlat, pickFileNative } from "../lib/native-files";
 import { requestNotificationPermission, rescheduleReminders } from "../lib/reminders";
@@ -40,12 +40,36 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
   const [testingAi, setTestingAi] = useState(false);
   const [aiTestMessage, setAiTestMessage] = useState("");
   const [aiTestOk, setAiTestOk] = useState<boolean | null>(null);
+  const [openRouterModels, setOpenRouterModels] = useState<OpenRouterFreeModel[]>([]);
+  const [loadingOpenRouterModels, setLoadingOpenRouterModels] = useState(false);
+  const [openRouterModelsError, setOpenRouterModelsError] = useState("");
+  const [openRouterModelsRefresh, setOpenRouterModelsRefresh] = useState(0);
   const [botToken, setBotToken] = useState(p.botToken ?? "");
   const [transferCode, setTransferCode] = useState("");
   const [importCode, setImportCode] = useState("");
   const [trashPage, setTrashPage] = useState(0);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (aiProvider !== "openrouter") return;
+    let active = true;
+    setLoadingOpenRouterModels(true);
+    setOpenRouterModelsError("");
+    void fetchOpenRouterFreeModels()
+      .then((models) => {
+        if (active) setOpenRouterModels(models);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setOpenRouterModelsError(error instanceof Error ? error.message : "دریافت مدل‌های رایگان ناموفق بود.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingOpenRouterModels(false);
+      });
+    return () => { active = false; };
+  }, [aiProvider, openRouterModelsRefresh]);
 
   const saveAi = () => {
     if (aiApiUrl.trim()) {
@@ -75,12 +99,20 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
   };
 
   const selectAIProvider = (provider: "gemini" | "openrouter" | "custom") => {
+    const switchingProvider = provider !== aiProvider;
     setAiProvider(provider);
     setAiTestMessage("");
     setAiTestOk(null);
-    if (provider === "gemini") setAiApiUrl("https://generativelanguage.googleapis.com/v1beta/openai/");
-    else if (provider === "openrouter") setAiApiUrl("https://openrouter.ai/api/v1");
-    else setAiApiUrl("");
+    if (provider === "gemini") {
+      setAiApiUrl("https://generativelanguage.googleapis.com/v1beta/openai/");
+      if (!aiModel.trim() || switchingProvider) setAiModel("gemini-2.5-flash");
+    } else if (provider === "openrouter") {
+      setAiApiUrl("https://openrouter.ai/api/v1");
+      if (switchingProvider) setAiModel("");
+    } else {
+      setAiApiUrl("");
+      if (switchingProvider) setAiModel("");
+    }
   };
 
   const testAI = async () => {
@@ -101,7 +133,7 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
       await callAI(
         [{ role: "user", content: "فقط بنویس: اتصال موفق است." }],
         { aiApiUrl, aiApiKey, aiModel },
-        { maxTokens: 24 },
+        { maxTokens: 256 },
       );
       setAiTestMessage("اتصال موفق بود؛ پاسخ از مدل دریافت شد.");
       setAiTestOk(true);
@@ -418,7 +450,26 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
             </div>
           </Field>
           <Field label="نام مدل">
-            <TInput dir="ltr" value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder={aiProvider === "gemini" ? "gemini-2.0-flash" : aiProvider === "openrouter" ? "deepseek/deepseek-v4-flash:free" : "نام مدل ارائه‌دهنده"} autoComplete="off" />
+            {aiProvider === "openrouter" && <>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpenRouterModelsRefresh((value) => value + 1)} disabled={loadingOpenRouterModels}>
+                  <RefreshCw className={`w-4 h-4 ${loadingOpenRouterModels ? "spin-slow" : ""}`} />
+                  {loadingOpenRouterModels ? "در حال بارگذاری…" : "بارگذاری مدل‌های رایگان"}
+                </button>
+                {loadingOpenRouterModels && <span className="text-[11px] font-bold" style={{ color: "var(--fp-text3)" }}>در حال دریافت فهرست مدل‌ها…</span>}
+              </div>
+              {openRouterModelsError && <p role="status" className="text-[11px] font-bold mb-2" style={{ color: "var(--fp-coral)" }}>{openRouterModelsError}</p>}
+              {openRouterModels.length > 0 && <TSelect className="mb-2" value="" onChange={(event) => {
+                const model = openRouterModels.find((item) => item.id === event.target.value);
+                if (model) setAiModel(model.id);
+              }}>
+                <option value="">انتخاب مدل رایگان…</option>
+                {openRouterModels.map((model) => <option key={model.id} value={model.id}>
+                  {model.name}{model.contextLength ? ` — ${faNum(model.contextLength)} توکن` : ""}
+                </option>)}
+              </TSelect>}
+            </>}
+            <TInput dir="ltr" value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder={aiProvider === "gemini" ? "gemini-2.5-flash" : aiProvider === "openrouter" ? "نام مدل رایگان" : "نام مدل ارائه‌دهنده"} autoComplete="off" />
           </Field>
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-gold btn-sm" onClick={saveAi}>ذخیرهٔ تنظیمات</button>

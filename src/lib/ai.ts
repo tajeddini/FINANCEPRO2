@@ -2,6 +2,69 @@ import type { Prefs } from "./data";
 
 export type AIMessage = { role: "system" | "user" | "assistant"; content: string };
 export type AISettings = Pick<Prefs, "aiApiUrl" | "aiApiKey" | "aiModel">;
+export type OpenRouterFreeModel = { id: string; name: string; contextLength?: number };
+
+export async function fetchOpenRouterFreeModels(timeoutMs = 15_000): Promise<OpenRouterFreeModel[]> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    let response: Response;
+    try {
+      response = await fetch("https://openrouter.ai/api/v1/models", { signal: controller.signal });
+    } catch {
+      if (controller.signal.aborted) {
+        throw new Error("زمان دریافت مدل‌های رایگان OpenRouter به پایان رسید؛ دوباره تلاش کنید.");
+      }
+      throw new Error("دریافت مدل‌های رایگان OpenRouter ناموفق بود؛ اتصال اینترنت یا VPN را بررسی کنید.");
+    }
+
+    if (!response.ok) {
+      throw new Error(`دریافت مدل‌های رایگان OpenRouter ناموفق بود (خطای ${response.status}).`);
+    }
+
+    let result: { data?: unknown };
+    try {
+      result = await response.json() as typeof result;
+    } catch {
+      if (controller.signal.aborted) {
+        throw new Error("زمان دریافت مدل‌های رایگان OpenRouter به پایان رسید؛ دوباره تلاش کنید.");
+      }
+      throw new Error("پاسخ مدل‌های OpenRouter قابل‌خواندن نبود؛ دوباره تلاش کنید.");
+    }
+
+    if (!Array.isArray(result.data)) {
+      throw new Error("فهرست مدل‌های OpenRouter در پاسخ پیدا نشد؛ دوباره تلاش کنید.");
+    }
+
+    const models = new Map<string, OpenRouterFreeModel>();
+    for (const value of result.data) {
+      if (!value || typeof value !== "object") continue;
+      const model = value as {
+        id?: unknown;
+        name?: unknown;
+        context_length?: unknown;
+        pricing?: { prompt?: unknown; completion?: unknown };
+      };
+      if (typeof model.id !== "string" || !model.id) continue;
+
+      const isFree = (
+        Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0
+      ) || model.id.endsWith(":free");
+      if (!isFree || models.has(model.id)) continue;
+
+      models.set(model.id, {
+        id: model.id,
+        name: typeof model.name === "string" && model.name ? model.name : model.id,
+        ...(typeof model.context_length === "number" ? { contextLength: model.context_length } : {}),
+      });
+    }
+
+    return [...models.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 const PLAIN_HTTP_ERROR = "آدرس سرویس هوش مصنوعی باید HTTPS باشد (HTTP فقط برای آدرس‌های محلی مجاز است).";
 
