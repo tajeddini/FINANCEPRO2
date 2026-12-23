@@ -1,6 +1,6 @@
 import { callAI, type AIMessage } from "./ai";
-import type { Category, Prefs } from "./data";
-import { addDaysISO, isoToJalali, jalaliToday, todayISO } from "./utils";
+import type { Account, Category, Prefs } from "./data";
+import { addDaysISO, isoToJalali, jalaliToday, todayISO, toEnDigits } from "./utils";
 
 export interface TransactionDraft {
   amount: number;
@@ -8,6 +8,7 @@ export interface TransactionDraft {
   categoryId: string;
   date: string;
   title: string;
+  accountId?: string;
 }
 
 function dateFacts() {
@@ -21,20 +22,27 @@ function dateFacts() {
   });
 }
 
-function parseDraft(response: string, categories: Category[]): TransactionDraft {
+function parseDraft(response: string, categories: Category[], accounts: Account[]): TransactionDraft {
   let value: unknown;
+  const text = response.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
   try {
-    const text = response.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
     value = JSON.parse(text);
   } catch {
-    throw new Error("متوجه نشدم، لطفاً واضح‌تر بنویسید یا دستی ثبت کنید.");
+    const objectText = text.match(/\{[\s\S]*?\}/)?.[0];
+    if (!objectText) throw new Error("متوجه نشدم، لطفاً واضح‌تر بنویسید یا دستی ثبت کنید.");
+    try {
+      value = JSON.parse(objectText);
+    } catch {
+      throw new Error("متوجه نشدم، لطفاً واضح‌تر بنویسید یا دستی ثبت کنید.");
+    }
   }
 
   if (!value || typeof value !== "object") {
     throw new Error("متوجه نشدم، لطفاً واضح‌تر بنویسید یا دستی ثبت کنید.");
   }
   const result = value as Record<string, unknown>;
-  const amount = typeof result.amount === "number" ? result.amount : Number(result.amount);
+  const amountText = toEnDigits(String(result.amount ?? "")).replace(/[٬،,\s]/g, "");
+  const amount = Number(amountText);
   const type = result.type;
   const date = result.date;
   const title = typeof result.title === "string" ? result.title.trim().slice(0, 80) : "";
@@ -59,13 +67,18 @@ function parseDraft(response: string, categories: Category[]): TransactionDraft 
     throw new Error("برای این نوع تراکنش دسته‌ای تعریف نشده است؛ ابتدا دسته‌ای مناسب بسازید.");
   }
 
-  return { amount: Math.round(amount), type, categoryId: matchingCategory.id, date, title };
+  const accountId = typeof result.accountId === "string" &&
+    accounts.some((account) => account.id === result.accountId)
+    ? result.accountId
+    : undefined;
+  return { amount: Math.round(amount), type, categoryId: matchingCategory.id, date, title, accountId };
 }
 
 export async function parseTransactionText(
   sentence: string,
   categories: Category[],
   prefs: Prefs,
+  accounts: Account[] = [],
 ): Promise<TransactionDraft> {
   const input = sentence.trim();
   if (!input) throw new Error("متن تراکنش را بنویسید.");
@@ -75,13 +88,13 @@ export async function parseTransactionText(
   const messages: AIMessage[] = [
     {
       role: "system",
-      content: "از متن فارسی فقط یک تراکنش مالی استخراج کن. فقط JSON معتبر و بدون توضیح یا markdown بده. schema دقیق: {\"amount\": number, \"type\": \"income\"|\"expense\", \"categoryId\": string, \"date\": \"YYYY-MM-DD\", \"title\": string}. کلیدهای JSON باید دقیقاً همین کلیدهای انگلیسی باقی بمانند، اما مقدار فیلدهای متنی آزاد مثل title را به همان زبان متن ورودی بنویس و ترجمه یا آوانویسی نکن؛ اگر متن ورودی فارسی است، عنوان نیز فارسی باشد. amount مبلغ نهایی به تومان و عدد مثبت باشد؛ اگر واحد «ریال» است بر ۱۰ تقسیم کن، اگر «تومان/تومن» گفته شده همان مقدار، و اگر واحد نیامده تومان فرض کن. واژه‌های امروز/دیروز/پریروز را با جدول تاریخ زیر به ISO میلادی تبدیل کن؛ اگر تاریخ نسبی نیامده تاریخ امروز است. برای تاریخ صریح نیز ISO میلادی بده. categoryId حتماً باید یکی از شناسه‌های دسته‌های داده‌شده و متناسب با نوع باشد؛ دستهٔ جدید نساز و نزدیک‌ترین دسته را انتخاب کن. type دریافتی مثل حقوق/واریز/فروش income و پرداخت/خرید expense است. title کوتاه و تمیز، مثل نام فروشگاه یا مورد تراکنش باشد. اگر مبلغ یا نوع از متن قابل‌تشخیص نیست، JSON با amount برابر 0 بده.",
+      content: "از متن فارسی فقط یک تراکنش مالی استخراج کن. فقط JSON معتبر و بدون توضیح یا markdown بده. schema دقیق: {\"amount\": number, \"type\": \"income\"|\"expense\", \"categoryId\": string, \"date\": \"YYYY-MM-DD\", \"title\": string, \"accountId\"?: string}. کلیدهای JSON باید دقیقاً همین کلیدهای انگلیسی باقی بمانند، اما مقدار فیلدهای متنی آزاد مثل title را به همان زبان متن ورودی بنویس و ترجمه یا آوانویسی نکن؛ اگر متن ورودی فارسی است، عنوان نیز فارسی باشد. amount مبلغ نهایی به تومان و عدد مثبت باشد؛ اگر واحد «ریال» است بر ۱۰ تقسیم کن، اگر «تومان/تومن» گفته شده همان مقدار، و اگر واحد نیامده تومان فرض کن. واژه‌های امروز/دیروز/پریروز را با جدول تاریخ زیر به ISO میلادی تبدیل کن؛ اگر تاریخ نسبی نیامده تاریخ امروز است. برای تاریخ صریح نیز ISO میلادی بده. categoryId حتماً باید یکی از شناسه‌های دسته‌های داده‌شده و متناسب با نوع باشد؛ دستهٔ جدید نساز و نزدیک‌ترین دسته را انتخاب کن. accountId را فقط وقتی مشخص است یکی از شناسه‌های حساب‌های مجاز قرار بده؛ در غیر این صورت حذفش کن. type دریافتی مثل حقوق/واریز/فروش income و پرداخت/خرید expense است. title کوتاه و تمیز، مثل نام فروشگاه یا مورد تراکنش باشد. اگر مبلغ یا نوع از متن قابل‌تشخیص نیست، JSON با amount برابر 0 بده.",
     },
     {
       role: "user",
-      content: `امروز شمسی: ${todayJalali}\nتبدیل تاریخ‌های نسبی به ISO: ${JSON.stringify(dateFacts())}\nدسته‌های مجاز: ${JSON.stringify(categories.map(({ id, name, type }) => ({ id, name, type })))}\nمتن کاربر: ${input}`,
+      content: `امروز شمسی: ${todayJalali}\nتبدیل تاریخ‌های نسبی به ISO: ${JSON.stringify(dateFacts())}\nدسته‌های مجاز: ${JSON.stringify(categories.map(({ id, name, type }) => ({ id, name, type })))}\nحساب‌های مجاز: ${JSON.stringify(accounts.map(({ id, name, type }) => ({ id, name, type })))}\nمتن کاربر: ${input}`,
     },
   ];
-  const response = await callAI(messages, prefs, { maxTokens: 120 });
-  return parseDraft(response, categories);
+  const response = await callAI(messages, prefs, { maxTokens: 600, responseFormat: "json_object" });
+  return parseDraft(response, categories, accounts);
 }

@@ -62,7 +62,7 @@ export default function TxModal({
     } else if (initialTransaction) {
       setType(initialTransaction.type); setNote(initialTransaction.title);
       setAmount(String(initialTransaction.amount)); setCategoryId(initialTransaction.categoryId);
-      setAccountId(state.accounts[0]?.id ?? ""); setDate(initialTransaction.date);
+      setAccountId(initialTransaction.accountId ?? state.accounts[0]?.id ?? ""); setDate(initialTransaction.date);
       setPay("کارت"); setTag(""); setTouchedCat(true);
       setReimbursable(false); setReimbursablePerson("");
       setSaveTemplate(false);

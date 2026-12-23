@@ -29,7 +29,7 @@ export function hasAIConfig(prefs: AISettings): boolean {
 export async function callAI(
   messages: AIMessage[],
   prefs: AISettings,
-  options: { maxTokens?: number } = {},
+  options: { maxTokens?: number; timeoutMs?: number; responseFormat?: "json_object" } = {},
 ): Promise<string> {
   const baseUrl = prefs.aiApiUrl?.trim().replace(/\/+$/, "").replace(/\/chat\/completions$/i, "");
   const apiKey = prefs.aiApiKey?.trim();
@@ -47,51 +47,106 @@ export async function callAI(
   const endpointError = validateAiEndpoint(endpoint);
   if (endpointError) throw new Error(endpointError);
 
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        max_tokens: options.maxTokens ?? 500,
-        temperature: 0.4,
-      }),
-    });
-  } catch {
-    throw new Error("اتصال به سرویس هوش مصنوعی برقرار نشد؛ اینترنت و آدرس سرویس را بررسی کنید.");
-  }
+  const controller = new AbortController();
+  const timeoutMs = Number.isFinite(options.timeoutMs) && (options.timeoutMs ?? 0) > 0
+    ? options.timeoutMs!
+    : 30_000;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (response.status === 401 || response.status === 403) {
-    throw new Error("کلید API معتبر نیست یا اجازهٔ دسترسی به این مدل را ندارد.");
-  }
-  if (response.status === 429) {
-    throw new Error("محدودیت درخواست یا اعتبار سرویس تمام شده است؛ کمی بعد دوباره تلاش کنید.");
-  }
-  if (!response.ok) {
-    if (response.status >= 500) {
-      throw new Error("سرویس هوش مصنوعی موقتاً در دسترس نیست؛ کمی بعد دوباره تلاش کنید.");
+  const readErrorMessage = async (response: Response): Promise<string> => {
+    try {
+      const body = await response.json() as { error?: { message?: unknown } };
+      return typeof body?.error?.message === "string" ? body.error.message.trim() : "";
+    } catch {
+      return "";
     }
-    throw new Error("درخواست پذیرفته نشد؛ آدرس، مدل و تنظیمات سرویس را بررسی کنید.");
-  }
-
-  let result: {
-    choices?: { message?: { content?: string | { type?: string; text?: string }[] } }[];
   };
-  try {
-    result = await response.json() as typeof result;
-  } catch {
-    throw new Error("پاسخ سرویس هوش مصنوعی قابل‌خواندن نبود؛ آدرس سازگار با OpenAI را بررسی کنید.");
-  }
+  const makeError = (message: string, detail: string) =>
+    detail ? `${message} (${detail.slice(0, 240)})` : message;
 
-  const content = result.choices?.[0]?.message?.content;
-  const text = typeof content === "string"
-    ? content.trim()
-    : content?.map((part) => part.text ?? "").join("").trim();
-  if (!text) throw new Error("پاسخی از مدل دریافت نشد؛ مدل انتخاب‌شده را بررسی کنید.");
-  return text;
+  try {
+    const request = async (includeResponseFormat: boolean): Promise<Response> => {
+      try {
+        return await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            model,
+            messages,
+            max_tokens: options.maxTokens ?? 1200,
+            temperature: 0.4,
+            ...(includeResponseFormat && options.responseFormat
+              ? { response_format: { type: options.responseFormat } }
+              : {}),
+          }),
+        });
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        throw new Error("اتصال به سرویس هوش مصنوعی برقرار نشد؛ اینترنت و آدرس سرویس را بررسی کنید.");
+      }
+    };
+
+    let response = await request(true);
+    if (!response.ok) {
+      const detail = await readErrorMessage(response);
+      const unsupportedFormat = !!options.responseFormat && response.status === 400 &&
+        /response[_ ]format/.test(detail.toLowerCase()) &&
+        /(unsupported|not supported|unrecognized|unknown|not allowed|does not support)/.test(detail.toLowerCase());
+      if (unsupportedFormat) response = await request(false);
+      else {
+        if (response.status === 401 || response.status === 403) {
+          throw new Error(makeError("کلید API معتبر نیست یا اجازهٔ دسترسی به این مدل را ندارد.", detail));
+        }
+        if (response.status === 429) {
+          throw new Error(makeError("محدودیت درخواست یا اعتبار سرویس تمام شده است؛ کمی بعد دوباره تلاش کنید.", detail));
+        }
+        if (response.status >= 500) {
+          throw new Error(makeError("سرویس هوش مصنوعی موقتاً در دسترس نیست؛ کمی بعد دوباره تلاش کنید.", detail));
+        }
+        throw new Error(makeError("درخواست پذیرفته نشد؛ آدرس، مدل و تنظیمات سرویس را بررسی کنید.", detail));
+      }
+    }
+
+    if (!response.ok) {
+      const detail = await readErrorMessage(response);
+      throw new Error(makeError("درخواست پذیرفته نشد؛ آدرس، مدل و تنظیمات سرویس را بررسی کنید.", detail));
+    }
+
+    let result: {
+      choices?: {
+        text?: string;
+        message?: { content?: string | { type?: string; text?: string }[] | null };
+      }[];
+    };
+    try {
+      result = await response.json() as typeof result;
+    } catch {
+      throw new Error("پاسخ سرویس هوش مصنوعی قابل‌خواندن نبود؛ آدرس سازگار با OpenAI را بررسی کنید.");
+    }
+
+    const choice = result.choices?.[0];
+    const content = choice?.message?.content;
+    const messageText = typeof content === "string"
+      ? content.trim()
+      : Array.isArray(content)
+        ? content.map((part) => typeof part.text === "string" ? part.text : "").join("").trim()
+        : "";
+    const text = messageText || choice?.text?.trim();
+    if (!text) {
+      throw new Error("محتوای متنی از مدل دریافت نشد؛ تعداد توکن‌ها را افزایش دهید یا مدلی غیر استدلالی انتخاب کنید.");
+    }
+    return text;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("زمان پاسخ‌گویی سرویس به پایان رسید؛ دوباره تلاش کنید.");
+    }
+    if (error instanceof Error && error.message) throw error;
+    throw new Error("اتصال به سرویس هوش مصنوعی برقرار نشد؛ اینترنت و آدرس سرویس را بررسی کنید.");
+  } finally {
+    clearTimeout(timeout);
+  }
 }

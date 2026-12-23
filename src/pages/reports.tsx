@@ -3,8 +3,8 @@ import { useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, BarChart3, Copy, Download, FileDown, MessageCircle, Printer, Shield, Sparkles, Target, TrendingUp } from "lucide-react";
 import { printOrPdf } from "../lib/pdf";
 import { BarChart, Bar as RBar, XAxis, YAxis, Tooltip as RTooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
-import { catById, getTags, useStore, type AppState, type Tx } from "../lib/data";
-import { addJalaliMonths, copyText, faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliToday, MONTHS_FA } from "../lib/utils";
+import { catById, getTags, isReportableTx, useStore, type AppState, type Tx } from "../lib/data";
+import { addJalaliMonths, copyText, faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliToday, MONTHS_FA, todayISO } from "../lib/utils";
 import { Bar, Field, Modal, PeriodFilter, TInput, usePeriod, useToast } from "../ui";
 import { computeBadges, computeHealthScore, Forecast, Heatmap, ScoreRing } from "../widgets";
 import { exportExcel, exportCSV } from "../excel";
@@ -25,6 +25,7 @@ export function buildFinancialContext(s: AppState): string {
   const previous = addJalaliMonths(today.jy, today.jm, -1);
   const currentRange = jalaliMonthRange(current.jy, current.jm);
   const currentTransactions = s.transactions.filter((tx) => inRange(tx.date, currentRange));
+  const reportableCurrentTransactions = currentTransactions.filter(isReportableTx);
   const currentBreakdown = getExpenseBreakdown(s, currentTransactions);
   const periodSummary = (month: { jy: number; jm: number }) => {
     const range = jalaliMonthRange(month.jy, month.jm);
@@ -55,12 +56,59 @@ export function buildFinancialContext(s: AppState): string {
       remaining: budget.limit - spent,
     };
   });
+  const openDebts = s.debts
+    .map((debt) => ({ kind: debt.kind, person: debt.person, remaining: Math.max(0, debt.amount - debt.paid), due: debt.due }))
+    .filter((debt) => debt.remaining > 0);
+  const debtsSummary = {
+    debt: {
+      count: openDebts.filter((item) => item.kind === "debt").length,
+      totalRemaining: openDebts.filter((item) => item.kind === "debt").reduce((sum, item) => sum + item.remaining, 0),
+    },
+    credit: {
+      count: openDebts.filter((item) => item.kind === "credit").length,
+      totalRemaining: openDebts.filter((item) => item.kind === "credit").reduce((sum, item) => sum + item.remaining, 0),
+    },
+    custody: {
+      count: openDebts.filter((item) => item.kind === "custody").length,
+      totalRemaining: openDebts.filter((item) => item.kind === "custody").reduce((sum, item) => sum + item.remaining, 0),
+    },
+    topOpenItems: [...openDebts]
+      .sort((a, b) => b.remaining - a.remaining)
+      .slice(0, 5),
+  };
+  const unpaidInstallments = s.installments.flatMap((installment) =>
+    (installment.schedule ?? [])
+      .filter((month) => !month.paidAt)
+      .map((month) => ({
+        title: installment.title,
+        due: month.due,
+        amount: month.amount,
+      })),
+  );
+  const upcomingInstallments = unpaidInstallments
+    .filter((month) => month.due >= todayISO())
+    .sort((a, b) => a.due.localeCompare(b.due))
+    .slice(0, 3);
+  const installmentsSummary = {
+    count: unpaidInstallments.length,
+    totalRemaining: unpaidInstallments.reduce((sum, month) => sum + month.amount, 0),
+    nextUpcoming: upcomingInstallments,
+  };
   return JSON.stringify({
     currency: "تومان",
-    currentMonth: currentSummary,
+    accounts: s.accounts.map(({ name, type, balance }) => ({ name, type, balance })),
+    currentMonth: {
+      ...currentSummary,
+      topTransactions: [...reportableCurrentTransactions]
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 5)
+        .map(({ title, type, amount, date }) => ({ title, type, amount, date })),
+    },
     previousMonth: periodSummary(previous),
     totalAccountBalance: s.accounts.reduce((sum, account) => sum + account.balance, 0),
     budgets: budgets.slice(0, 8),
+    debtsSummary,
+    installmentsSummary,
   });
 }
 
@@ -207,7 +255,7 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
           role: "user",
           content: `خلاصهٔ مالی تجمیعی:\n${buildFinancialContext(state)}\n\nپرسش:\n${userQuestion}\n\n(پاسخ را فقط به فارسی بنویس.)`,
         },
-      ], state.prefs);
+      ], state.prefs, { maxTokens: 1500 });
       setAiAnswers((answers) => [...answers, { question: userQuestion, answer }]);
       setQuestion("");
     } catch (error) {

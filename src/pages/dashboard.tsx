@@ -139,7 +139,7 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
     setParsingTransaction(true);
     setTransactionParseError("");
     try {
-      const draft = await parseTransactionText(transactionText, state.categories, state.prefs);
+      const draft = await parseTransactionText(transactionText, state.categories, state.prefs, state.accounts);
       onOpenTransactionDraft(draft);
       setTransactionText("");
     } catch (error) {
