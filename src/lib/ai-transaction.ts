@@ -28,7 +28,7 @@ function parseDraft(response: string, categories: Category[], accounts: Account[
   try {
     value = JSON.parse(text);
   } catch {
-    const objectText = text.match(/\{[\s\S]*?\}/)?.[0];
+    const objectText = text.match(/\{[\s\S]*\}/)?.[0];
     if (!objectText) throw new Error("متوجه نشدم، لطفاً واضح‌تر بنویسید یا دستی ثبت کنید.");
     try {
       value = JSON.parse(objectText);

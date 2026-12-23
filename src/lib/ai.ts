@@ -48,8 +48,10 @@ export async function fetchOpenRouterFreeModels(timeoutMs = 15_000): Promise<Ope
       };
       if (typeof model.id !== "string" || !model.id) continue;
 
+      const isZeroPrice = (price: unknown) =>
+        price !== null && price !== undefined && String(price).trim() !== "" && Number(price) === 0;
       const isFree = (
-        Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0
+        isZeroPrice(model.pricing?.prompt) && isZeroPrice(model.pricing?.completion)
       ) || model.id.endsWith(":free");
       if (!isFree || models.has(model.id)) continue;
 
