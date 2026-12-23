@@ -36,6 +36,8 @@ export default function DebtsPage() {
       ? state.installments.find((installment) => installment.id === instForm.id)
       : undefined;
     const reducedPaidCount = !!existingInstallment && existingInstallment.paidCount > months;
+    const droppedPaidMonths = !!existingInstallment &&
+      existingInstallment.schedule.some((month, index) => index >= months && !!month.paidAt);
     if (!title) return toast("warn", "عنوان قسط را بنویسید.");
     if (total <= 0) return toast("warn", "مبلغ کل باید بزرگ‌تر از صفر باشد.");
     if (apm <= 0) return toast("warn", "مبلغ هر قسط را خودت وارد کن.");
@@ -62,7 +64,11 @@ export default function DebtsPage() {
         }
       }, `قسط «${title}» ویرایش شد`);
       toast("ok", "قسط ویرایش شد.");
-      if (reducedPaidCount) toast("warn", "تعداد اقساط پرداخت‌شده به تعداد ماه‌های جدید محدود شد.");
+      if (droppedPaidMonths) {
+        toast("warn", "برخی از اقساط پرداخت‌شده خارج از تعداد ماه‌های جدید قرار گرفتند؛ تراکنش‌های آن‌ها در بخش تراکنش‌ها باقی می‌مانند.");
+      } else if (reducedPaidCount) {
+        toast("warn", "تعداد اقساط پرداخت‌شده به تعداد ماه‌های جدید محدود شد.");
+      }
     } else {
       mutate((d) => {
         d.installments.push({ id: uid(), ...base, paidCount: 0, schedule: buildSchedule(base, 0) });
@@ -319,6 +325,9 @@ export default function DebtsPage() {
       {splitForm && (
         <Modal open onClose={() => setSplitForm(null)} title="تقسیم دنگ جدید">
           <div className="grid gap-3.5">
+            <p className="text-[11px] font-bold leading-5" style={{ color: "var(--fp-text3)" }}>
+              این کار فقط طلب هر نفر را ثبت می‌کند و برای صورت‌حساب اصلی به‌طور خودکار تراکنش هزینه نمی‌سازد.
+            </p>
             <Field label="عنوان"><TInput value={splitForm.title} onChange={(event) => setSplitForm({ ...splitForm, title: event.target.value })} placeholder="مثلاً: شام جمعی" /></Field>
             <Field label="مبلغ کل (تومان)"><AmountInput value={splitForm.total} onChange={(value) => setSplitForm({ ...splitForm, total: value })} /></Field>
             <Field label="نام افراد (هر نفر در سطر یا جدا با کاما)">
@@ -362,7 +371,6 @@ export default function DebtsPage() {
             mutate((d) => {
               const x = d.debts.find((y) => y.id === payFor!.id);
               if (x) x.paid = Math.min(x.amount, x.paid + v);
-              const linkedReimbursement = !isDebt && !!x?.linkedTransactionId;
               const cat = d.categories.find((c) => c.type === (isDebt ? "expense" : "income"));
               d.transactions.unshift({
                 id: uid(), date: todayISO(),

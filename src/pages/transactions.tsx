@@ -1,6 +1,6 @@
 /* ---------- صفحهٔ تراکنش‌ها ---------- */
 import { useMemo, useRef, useState } from "react";
-import { Bot, CalendarDays, Download, PencilLine, Search, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeftRight, Bot, CalendarDays, Download, PencilLine, Search, Trash2, Upload, X } from "lucide-react";
 import { accById, catById, getTags, sumTx, tagById, trashInDraft, useStore, type ID, type Tx } from "../lib/data";
 import { faDate, faMoney, faNum, inRange, uid } from "../lib/utils";
 import { parseCSV, exportCSV, xlsxBytesToCsv } from "../excel";
@@ -46,6 +46,12 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
 
   const income = sumTx(filtered, "income");
   const expense = sumTx(filtered, "expense");
+  const filteredTransfers = useMemo(
+    () => state.transfers
+      .filter((transfer) => inRange(transfer.date, range))
+      .sort((a, b) => b.date.localeCompare(a.date)),
+    [state.transfers, range],
+  );
 
   const groups = useMemo(() => {
     const m = new Map<string, Tx[]>();
@@ -286,6 +292,38 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
           </div>
         </div>
       ))}
+
+      <section aria-label="انتقال‌های بین حساب" className="grid gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[13px] font-black flex items-center gap-2">
+            <ArrowLeftRight className="w-4 h-4" style={{ color: "var(--fp-accent)" }} />
+            انتقال‌های بین حساب
+          </h2>
+          <p className="text-[10.5px] font-bold" style={{ color: "var(--fp-text3)" }}>
+            انتقال‌ها در جمع درآمد و هزینه محاسبه نمی‌شوند.
+          </p>
+        </div>
+        {filteredTransfers.length === 0 ? (
+          <div className="card p-3.5 text-[11px] font-bold" style={{ color: "var(--fp-text3)" }}>
+            در بازهٔ انتخاب‌شده انتقالی ثبت نشده است.
+          </div>
+        ) : (
+          <div className="card divide-y" style={{ borderColor: "var(--fp-border2)" }}>
+            {filteredTransfers.map((transfer) => {
+              const from = accById(state, transfer.from)?.name ?? "حساب حذف‌شده";
+              const to = accById(state, transfer.to)?.name ?? "حساب حذف‌شده";
+              return (
+                <div key={transfer.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+                  <span className="text-[10.5px] font-bold shrink-0" style={{ color: "var(--fp-text3)" }}>{faDate(transfer.date)}</span>
+                  <p className="min-w-0 flex-1 text-[12px] font-black truncate">از {from} به {to}</p>
+                  {transfer.note && <span className="min-w-0 text-[10.5px] font-bold truncate" style={{ color: "var(--fp-text3)" }}>{transfer.note}</span>}
+                  <span className="text-[12px] font-black tabular whitespace-nowrap" style={{ color: "var(--fp-accent)" }}>{faMoney(transfer.amount)} تومان</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <TxModal open={!!editing} onClose={() => setEditing(null)} editing={editing} />
       <Modal open={!!importDraft} onClose={() => setImportDraft(null)} title="تأیید ورود تراکنش‌ها">
