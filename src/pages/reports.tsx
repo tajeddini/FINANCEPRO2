@@ -9,6 +9,7 @@ import { Bar, Field, Modal, PeriodFilter, TInput, usePeriod, useToast } from "..
 import { computeBadges, computeHealthScore, Forecast, Heatmap, ScoreRing } from "../widgets";
 import { exportExcel, exportCSV } from "../excel";
 import { callAI, hasAIConfig, type AIMessage } from "../lib/ai";
+import { SimpleMarkdown } from "../lib/simple-md";
 
 function getExpenseBreakdown(s: AppState, txs: Tx[]): Map<string, number> {
   const byCategory = new Map<string, number>();
@@ -329,8 +330,8 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
                     <div className="justify-self-start max-w-[90%] rounded-xl px-3.5 py-2.5 text-[12px] font-bold leading-6" style={{ background: "color-mix(in srgb, var(--fp-accent) 12%, var(--fp-bg))" }}>
                       {item.question}
                     </div>
-                    <div className="justify-self-end w-full rounded-xl border px-3.5 py-2.5 text-[12px] font-medium leading-7 whitespace-pre-wrap" style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>
-                      {item.answer}
+                    <div className="justify-self-end w-full rounded-xl border px-3.5 py-2.5 text-[12px] font-medium leading-7" style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>
+                      <SimpleMarkdown text={item.answer} />
                     </div>
                   </div>
                 ))}

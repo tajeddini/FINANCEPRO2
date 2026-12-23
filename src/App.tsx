@@ -3,7 +3,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   BarChart3, CalendarDays, Coins, Download, LayoutDashboard, List, LogOut, Moon,
-  PieChart, Plus, RotateCcw, Settings, SlidersHorizontal, StickyNote, Sun, Sunrise, X,
+  PieChart, Plus, RotateCcw, Settings, SlidersHorizontal, Sparkles, StickyNote, Sun, Sunrise, X,
 } from "lucide-react";
 import { App as CapacitorApp } from "@capacitor/app";
 import { THEMES, applyAccent, readAccent, themeById } from "./lib/themes";
@@ -37,6 +37,7 @@ const DebtsPage = lazy(() => import("./pages/debts"));
 const AppointmentsPage = lazy(() => import("./pages/appointments"));
 const NotesPage = lazy(() => import("./pages/notes"));
 const ReportsPage = lazy(() => import("./pages/reports"));
+const AiChatPage = lazy(() => import("./pages/ai-chat"));
 const ManagePage = lazy(() => import("./pages/manage"));
 const SettingsPage = lazy(() => import("./pages/settings"));
 
@@ -49,7 +50,7 @@ function PageLoader() {
   );
 }
 
-type PageId = "dashboard" | "daily" | "transactions" | "categories" | "debts" | "appointments" | "notes" | "reports" | "manage" | "settings";
+type PageId = "dashboard" | "daily" | "transactions" | "categories" | "debts" | "appointments" | "notes" | "reports" | "ai" | "manage" | "settings";
 
 const NAV: { id: PageId; label: string; icon: React.ReactNode }[] = [
   { id: "dashboard", label: "داشبورد", icon: <LayoutDashboard className="w-[18px] h-[18px]" /> },
@@ -60,6 +61,7 @@ const NAV: { id: PageId; label: string; icon: React.ReactNode }[] = [
   { id: "appointments", label: "قرارها", icon: <CalendarDays className="w-[18px] h-[18px]" /> },
   { id: "notes", label: "یادداشت‌ها", icon: <StickyNote className="w-[18px] h-[18px]" /> },
   { id: "reports", label: "گزارش‌ها", icon: <BarChart3 className="w-[18px] h-[18px]" /> },
+  { id: "ai", label: "چت هوش مصنوعی", icon: <Sparkles className="w-[18px] h-[18px]" /> },
   { id: "manage", label: "مدیریت", icon: <SlidersHorizontal className="w-[18px] h-[18px]" /> },
   { id: "settings", label: "تنظیمات", icon: <Settings className="w-[18px] h-[18px]" /> },
 ];
@@ -754,6 +756,9 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
               )}
               <ThemeToggle />
               <AccentCycle />
+              <button className="icon-btn" onClick={() => go("ai")} title="چت هوش مصنوعی" aria-label="چت هوش مصنوعی">
+                <Sparkles className="w-[18px] h-[18px]" />
+              </button>
               <button className="btn btn-gold btn-sm" onClick={() => setQuickAdd(true)}>
                 <Plus className="w-4 h-4" strokeWidth={3} /> <span className="hidden sm:inline">ثبت</span>
               </button>
@@ -811,6 +816,7 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
               {page === "appointments" && <AppointmentsPage />}
               {page === "notes" && <NotesPage />}
               {page === "reports" && <ReportsPage onOpenSettings={() => go("settings")} />}
+              {page === "ai" && <AiChatPage onOpenSettings={() => go("settings")} />}
               {page === "manage" && <ManagePage orphanReassignRequest={orphanReassignRequest} />}
               {page === "settings" && (
                 <SettingsPage user={user} onLogout={onLogout} onDelete={onDelete} onLock={() => setLocked(true)} />
