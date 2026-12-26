@@ -321,7 +321,8 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
   const doPdf = async () => {
     setPdfBusy(true);
     try {
-      await printOrPdf(pageRef.current, `financepro-report-${pf.label.replace(/\s+/g, "-")}`);
+      const safeLabel = pf.label.replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "") || "report";
+      await printOrPdf(pageRef.current, `financepro-report-${safeLabel}`);
     } catch {
       toast("err", "ساخت PDF ناموفق بود — دوباره تلاش کنید.");
     } finally {
@@ -332,9 +333,12 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
   return (
     <div className="grid gap-5" ref={pageRef}>
       <div className="flex flex-wrap items-center justify-between gap-3 rise-in">
-        <h1 className="font-display text-3xl md:text-4xl flex items-center gap-3">
-          <BarChart3 className="w-8 h-8" style={{ color: "var(--fp-accent)" }} /> گزارش‌ها و تحلیل
-        </h1>
+        <div>
+          <h1 className="font-display text-3xl md:text-4xl flex items-center gap-3">
+            <BarChart3 className="w-8 h-8" style={{ color: "var(--fp-accent)" }} /> گزارش‌ها و تحلیل
+          </h1>
+          <p className="text-[11.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>بازهٔ گزارش: {pf.label}</p>
+        </div>
         <div className="flex flex-wrap gap-2" data-nopdf>
           <button className="btn btn-mint btn-sm" onClick={openReport}>
             <Sparkles className="w-4 h-4" /> گزارش هوشمند

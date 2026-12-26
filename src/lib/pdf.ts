@@ -31,8 +31,9 @@ export async function printOrPdf(el: HTMLElement | null, filename: string): Prom
     await (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready;
   } catch { /* ignore */ }
 
+  const bg = getComputedStyle(document.body).backgroundColor || "#ffffff";
   const canvas = await html2canvas(el, {
-    backgroundColor: "#ffffff",
+    backgroundColor: bg,
     scale: 2,
     useCORS: true,
     logging: false,

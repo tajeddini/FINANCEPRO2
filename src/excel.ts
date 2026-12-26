@@ -327,7 +327,7 @@ export async function exportExcel(s: AppState, opts?: {
       c7: balance.activityCount,
     });
   });
-  zebra(w4, 2, prevMonthBalances.accounts.length + 1, [2, 8], [3, 4, 5, 6, 7, 8]);
+  zebra(w4, 2, prevMonthBalances.accounts.length + 1, [2, 8], [3, 4, 5, 6, 7]);
   prevMonthBalances.accounts.forEach((balance, index) => {
     const cell = w4.getRow(index + 2).getCell(7);
     cell.font = {
