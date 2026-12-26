@@ -4,12 +4,24 @@ import { ArrowLeftRight, BarChart3, Copy, Download, FileDown, MessageCircle, Pri
 import { printOrPdf } from "../lib/pdf";
 import { BarChart, Bar as RBar, XAxis, YAxis, Tooltip as RTooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 import { catById, getTags, isReportableTx, useStore, type AppState, type Tx } from "../lib/data";
-import { addJalaliMonths, copyText, faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliToday, MONTHS_FA, todayISO } from "../lib/utils";
+import { addJalaliMonths, copyText, faDate, faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliToday, MONTHS_FA, todayISO } from "../lib/utils";
 import { Bar, Field, Modal, PeriodFilter, TInput, usePeriod, useToast } from "../ui";
 import { computeBadges, computeHealthScore, Forecast, Heatmap, ScoreRing } from "../widgets";
 import { exportExcel, exportCSV } from "../excel";
 import { callAI, hasAIConfig, type AIMessage } from "../lib/ai";
 import { SimpleMarkdown } from "../lib/simple-md";
+import { computeAccountPeriodBalances } from "../lib/period-balances";
+
+const fmtSignedMoney = (n: number) => `${n < 0 ? "−" : ""}${faMoney(n)}`;
+
+function BalanceCell({ label, value, color = "var(--fp-text)" }: { label: string; value: string; color?: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="font-bold leading-4" style={{ color: "var(--fp-text3)" }}>{label}</p>
+      <p className="font-black tabular whitespace-nowrap mt-0.5" style={{ color }}>{value}</p>
+    </div>
+  );
+}
 
 function getExpenseBreakdown(s: AppState, txs: Tx[]): Map<string, number> {
   const byCategory = new Map<string, number>();
@@ -208,8 +220,28 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
   const currentMonthRange = jalaliMonthRange(t.jy, t.jm);
   const currentMonthTxs = state.transactions.filter((x) => inRange(x.date, currentMonthRange));
   const lastMonth = addJalaliMonths(t.jy, t.jm, -1);
-  const lastRange = jalaliMonthRange(lastMonth.jy, lastMonth.jm);
-  const lastMonthTxs = state.transactions.filter((x) => inRange(x.date, lastRange));
+  const lastRange = useMemo(() => jalaliMonthRange(lastMonth.jy, lastMonth.jm), [lastMonth.jy, lastMonth.jm]);
+  const lastMonthTxs = useMemo(
+    () => state.transactions.filter((x) => inRange(x.date, lastRange)),
+    [state.transactions, lastRange],
+  );
+  const prevMonthReport = useMemo(() => {
+    const balances = computeAccountPeriodBalances(state, lastRange);
+    const reportableTransactions = lastMonthTxs.filter(isReportableTx);
+    const income = reportableTransactions
+      .filter((tx) => tx.type === "income")
+      .reduce((sum, tx) => sum + tx.amount, 0);
+    const expense = reportableTransactions
+      .filter((tx) => tx.type === "expense")
+      .reduce((sum, tx) => sum + tx.amount, 0);
+    return {
+      ...balances,
+      income,
+      expense,
+      net: income - expense,
+      reportableCount: reportableTransactions.length,
+    };
+  }, [state, lastRange, lastMonthTxs]);
 
   const health = computeHealthScore(state, monthTxs, lastMonthTxs);
   const badges = computeBadges(state);
@@ -322,6 +354,116 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
       <div data-nopdf>
         <PeriodFilter pf={pf} count={<>{faNum(monthTxs.length)} تراکنش</>} className="rise-in" />
       </div>
+
+      <section className="card p-5 rise-in">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[14px] font-black">
+              گزارش دقیق ماه قبل — {MONTHS_FA[lastMonth.jm - 1]} {faNum(lastMonth.jy)}
+            </h2>
+            <p className="text-[10.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>
+              {faDate(lastRange.from)} تا {faDate(lastRange.to)}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mt-4">
+          <div className="rounded-xl p-3" style={{ background: "var(--fp-bg)" }}>
+            <p className="text-[10px] font-bold" style={{ color: "var(--fp-text3)" }}>درآمد گزارش‌پذیر</p>
+            <p className="text-[13px] font-black tabular mt-1 whitespace-nowrap" style={{ color: "var(--fp-mint)" }}>{faMoney(prevMonthReport.income)}</p>
+          </div>
+          <div className="rounded-xl p-3" style={{ background: "var(--fp-bg)" }}>
+            <p className="text-[10px] font-bold" style={{ color: "var(--fp-text3)" }}>هزینه گزارش‌پذیر</p>
+            <p className="text-[13px] font-black tabular mt-1 whitespace-nowrap" style={{ color: "var(--fp-coral)" }}>{faMoney(prevMonthReport.expense)}</p>
+          </div>
+          <div className="rounded-xl p-3" style={{ background: "var(--fp-bg)" }}>
+            <p className="text-[10px] font-bold" style={{ color: "var(--fp-text3)" }}>تراز ماه</p>
+            <p className="text-[13px] font-black tabular mt-1 whitespace-nowrap" style={{ color: prevMonthReport.net < 0 ? "var(--fp-coral)" : "var(--fp-mint)" }}>{fmtSignedMoney(prevMonthReport.net)}</p>
+          </div>
+          <div className="rounded-xl p-3" style={{ background: "var(--fp-bg)" }}>
+            <p className="text-[10px] font-bold" style={{ color: "var(--fp-text3)" }}>تعداد تراکنش</p>
+            <p className="text-[13px] font-black tabular mt-1" style={{ color: "var(--fp-text)" }}>{faNum(prevMonthReport.reportableCount)}</p>
+          </div>
+        </div>
+
+        {state.accounts.length === 0 ? (
+          <p className="text-[12px] font-bold py-6 text-center" style={{ color: "var(--fp-text3)" }}>حسابی ثبت نشده است.</p>
+        ) : (
+          <>
+            <div className="hidden md:block overflow-x-auto mt-4">
+              <table className="w-full min-w-[900px] text-[10.5px] text-start">
+                <thead>
+                  <tr className="border-b" style={{ borderColor: "var(--fp-border)", color: "var(--fp-text3)" }}>
+                    <th className="py-2 px-2 text-start font-bold">حساب</th>
+                    <th className="py-2 px-2 text-end font-bold">موجودی اول ماه (قبل از اولین تراکنش)</th>
+                    <th className="py-2 px-2 text-end font-bold">ورودی ماه</th>
+                    <th className="py-2 px-2 text-end font-bold">خروجی ماه</th>
+                    <th className="py-2 px-2 text-end font-bold">موجودی آخر ماه (بعد از آخرین تراکنش)</th>
+                    <th className="py-2 px-2 text-end font-bold">تغییر خالص</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {prevMonthReport.accounts.map((row) => (
+                    <tr key={row.accountId} className="border-b" style={{ borderColor: "var(--fp-border)" }}>
+                      <td className="py-2.5 px-2 font-black">
+                        {row.accountName}
+                        {row.activityCount === 0 && <span className="block text-[9px] font-bold mt-0.5" style={{ color: "var(--fp-text3)" }}>تراکنشی در این ماه ثبت نشده</span>}
+                      </td>
+                      <td className="py-2.5 px-2 text-end font-black tabular whitespace-nowrap">{fmtSignedMoney(row.openingBalance)}</td>
+                      <td className="py-2.5 px-2 text-end font-black tabular whitespace-nowrap" style={{ color: "var(--fp-mint)" }}>{faMoney(row.totalIn)}</td>
+                      <td className="py-2.5 px-2 text-end font-black tabular whitespace-nowrap" style={{ color: "var(--fp-coral)" }}>{faMoney(row.totalOut)}</td>
+                      <td className="py-2.5 px-2 text-end font-black tabular whitespace-nowrap">{fmtSignedMoney(row.closingBalance)}</td>
+                      <td className="py-2.5 px-2 text-end font-black tabular whitespace-nowrap" style={{ color: row.change > 0 ? "var(--fp-mint)" : row.change < 0 ? "var(--fp-coral)" : "var(--fp-text3)" }}>
+                        {row.change > 0 ? `+${faMoney(row.change)}` : fmtSignedMoney(row.change)}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="font-black" style={{ background: "color-mix(in srgb, var(--fp-accent) 9%, var(--fp-bg))" }}>
+                    <td className="py-2.5 px-2">جمع همهٔ حساب‌ها</td>
+                    <td className="py-2.5 px-2 text-end tabular whitespace-nowrap">{fmtSignedMoney(prevMonthReport.totals.openingBalance)}</td>
+                    <td className="py-2.5 px-2 text-end tabular whitespace-nowrap" style={{ color: "var(--fp-mint)" }}>{faMoney(prevMonthReport.totals.totalIn)}</td>
+                    <td className="py-2.5 px-2 text-end tabular whitespace-nowrap" style={{ color: "var(--fp-coral)" }}>{faMoney(prevMonthReport.totals.totalOut)}</td>
+                    <td className="py-2.5 px-2 text-end tabular whitespace-nowrap">{fmtSignedMoney(prevMonthReport.totals.closingBalance)}</td>
+                    <td className="py-2.5 px-2 text-end tabular whitespace-nowrap" style={{ color: prevMonthReport.totals.change > 0 ? "var(--fp-mint)" : prevMonthReport.totals.change < 0 ? "var(--fp-coral)" : "var(--fp-text3)" }}>
+                      {prevMonthReport.totals.change > 0 ? `+${faMoney(prevMonthReport.totals.change)}` : fmtSignedMoney(prevMonthReport.totals.change)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div className="grid gap-2 mt-4 md:hidden">
+              {prevMonthReport.accounts.map((row) => (
+                <div key={row.accountId} className="rounded-xl border p-3" style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[12px] font-black">{row.accountName}</p>
+                    {row.activityCount === 0 && <span className="text-[9px] font-bold" style={{ color: "var(--fp-text3)" }}>تراکنشی در این ماه ثبت نشده</span>}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 mt-3 text-[10px]">
+                    <BalanceCell label="موجودی اول ماه (قبل از اولین تراکنش)" value={fmtSignedMoney(row.openingBalance)} />
+                    <BalanceCell label="ورودی ماه" value={faMoney(row.totalIn)} color="var(--fp-mint)" />
+                    <BalanceCell label="خروجی ماه" value={faMoney(row.totalOut)} color="var(--fp-coral)" />
+                    <BalanceCell label="موجودی آخر ماه (بعد از آخرین تراکنش)" value={fmtSignedMoney(row.closingBalance)} />
+                    <BalanceCell label="تغییر خالص" value={row.change > 0 ? `+${faMoney(row.change)}` : fmtSignedMoney(row.change)} color={row.change > 0 ? "var(--fp-mint)" : row.change < 0 ? "var(--fp-coral)" : "var(--fp-text3)"} />
+                  </div>
+                </div>
+              ))}
+              <div className="rounded-xl border p-3 font-black" style={{ borderColor: "color-mix(in srgb, var(--fp-accent) 45%, transparent)", background: "color-mix(in srgb, var(--fp-accent) 9%, var(--fp-bg))" }}>
+                <p className="text-[12px]">جمع همهٔ حساب‌ها</p>
+                <div className="grid grid-cols-2 gap-2 mt-3 text-[10px]">
+                  <BalanceCell label="موجودی اول ماه" value={fmtSignedMoney(prevMonthReport.totals.openingBalance)} />
+                  <BalanceCell label="ورودی ماه" value={faMoney(prevMonthReport.totals.totalIn)} color="var(--fp-mint)" />
+                  <BalanceCell label="خروجی ماه" value={faMoney(prevMonthReport.totals.totalOut)} color="var(--fp-coral)" />
+                  <BalanceCell label="موجودی آخر ماه" value={fmtSignedMoney(prevMonthReport.totals.closingBalance)} />
+                  <BalanceCell label="تغییر خالص" value={prevMonthReport.totals.change > 0 ? `+${faMoney(prevMonthReport.totals.change)}` : fmtSignedMoney(prevMonthReport.totals.change)} color={prevMonthReport.totals.change > 0 ? "var(--fp-mint)" : prevMonthReport.totals.change < 0 ? "var(--fp-coral)" : "var(--fp-text3)"} />
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+        <p className="text-[10px] font-bold leading-5 mt-4" style={{ color: "var(--fp-text3)" }}>
+          موجودی اول و آخر ماه به‌صورت معکوس از موجودی فعلی هر حساب با احتساب تمام تراکنش‌ها (از جمله امانی و تسویه) و انتقال‌های کارت‌به‌کارت محاسبه می‌شود.
+        </p>
+      </section>
 
       <section className="card p-5 rise-in" data-nopdf aria-labelledby="financial-assistant-title">
         <h2 id="financial-assistant-title" className="text-[14px] font-black flex items-center gap-2">
