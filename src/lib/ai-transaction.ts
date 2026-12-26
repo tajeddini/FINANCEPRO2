@@ -47,7 +47,7 @@ function parseDraft(response: string, categories: Category[], accounts: Account[
   const date = result.date;
   const title = typeof result.title === "string" ? result.title.trim().slice(0, 80) : "";
   const parsedDate = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
-    ? new Date(`${date}T12:00:00`)
+    ? new Date(`${date}T12:00:00Z`)
     : null;
   if (
     !Number.isFinite(amount) || amount <= 0 ||

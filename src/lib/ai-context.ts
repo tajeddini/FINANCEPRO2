@@ -100,10 +100,21 @@ export function buildFullAppContext(state: AppState): string {
       ...(transfer.note ? { note: transfer.note } : {}),
     }));
 
-  const budgets = state.budgets.map((budget) => ({
-    category: categoriesById.get(budget.categoryId) ?? "بدون دسته",
-    limit: budget.limit,
-  }));
+  const currentMonth = months[months.length - 1];
+  const currentMonthExpenses = new Map<string, number>();
+  for (const tx of reportableTransactions) {
+    if (tx.type !== "expense" || tx.date < currentMonth.startISO || tx.date > currentMonth.endISO) continue;
+    currentMonthExpenses.set(tx.categoryId, (currentMonthExpenses.get(tx.categoryId) ?? 0) + tx.amount);
+  }
+  const budgets = state.budgets.map((budget) => {
+    const spent = currentMonthExpenses.get(budget.categoryId) ?? 0;
+    return {
+      category: categoriesById.get(budget.categoryId) ?? "بدون دسته",
+      limit: budget.limit,
+      spent,
+      remaining: budget.limit - spent,
+    };
+  });
 
   const debts = state.debts
     .map((debt) => ({ debt, remaining: Math.max(0, debt.amount - debt.paid) }))
