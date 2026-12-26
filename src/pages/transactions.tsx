@@ -48,10 +48,20 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
   const expense = sumTx(filtered, "expense");
   const filteredTransfers = useMemo(
     () => state.transfers
-      .filter((transfer) => inRange(transfer.date, range))
+      .filter((transfer) => inRange(transfer.date, naturalSearch.range ?? range))
+      .filter((transfer) => !accountFilter || transfer.from === accountFilter || transfer.to === accountFilter)
       .sort((a, b) => b.date.localeCompare(a.date)),
-    [state.transfers, range],
+    [state.transfers, naturalSearch.range, range, accountFilter],
   );
+  const confirmIsDebtSettlement = confirmDel?.isDebtSettlement === true ||
+    confirmDel?.note === "تسویهٔ بدهی" || confirmDel?.note === "دریافت طلب";
+  const confirmDeleteWarnings = [
+    confirmDel?.linkedInstallmentId ? "با حذف این تراکنش، ماه قسط به وضعیت پرداخت‌نشده برمی‌گردد." : "",
+    confirmIsDebtSettlement && confirmDel?.linkedDebtId ? "با تأیید، مبلغ از پرداخت‌شدهٔ بدهی/طلب کم می‌شود." : "",
+    confirmDel?.reimbursable && !confirmIsDebtSettlement && confirmDel?.linkedDebtId
+      ? "رکورد بدهی/طلب پیوندخورده در صفحهٔ بدهی‌ها باز می‌ماند؛ آن را آنجا ویرایش یا حذف کنید."
+      : "",
+  ].filter(Boolean).join(" ");
 
   const groups = useMemo(() => {
     const m = new Map<string, Tx[]>();
@@ -227,7 +237,7 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
                 const c = catById(state, tx.categoryId);
                 const tg = tagById(state, tx.tag);
                 const acc = accById(state, tx.accountId);
-                const detail = [tx.note, acc?.name, tx.payMethod].filter(Boolean).join(" · ");
+                const detail = [tx.note, acc?.name ?? "حساب حذف‌شده", tx.payMethod].filter(Boolean).join(" · ");
                 const hasDetail = detail.length > 0;
                 const btnEdit = (
                   <button title="ویرایش" onClick={() => setEditing(tx)}
@@ -253,7 +263,12 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
                       <p className="flex items-center gap-1.5 min-w-0 text-[13px] leading-6">
                         <span className="font-black truncate" style={{ color: "var(--fp-text)" }}>{tx.title}</span>
                         {tx.source === "bot" && <Bot className="w-3 h-3 shrink-0" style={{ color: "var(--fp-sky)" }} />}
-                        {tx.reimbursable && (
+                        {tx.isDebtSettlement && (
+                          <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 shrink-0 whitespace-nowrap" style={{ background: "color-mix(in srgb, var(--fp-coral) 14%, transparent)", color: "var(--fp-coral)" }}>
+                            تسویه
+                          </span>
+                        )}
+                        {!tx.isDebtSettlement && tx.reimbursable && (
                           <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 shrink-0 whitespace-nowrap" style={{ background: "color-mix(in srgb, var(--fp-accent) 14%, transparent)", color: "var(--fp-accent)" }}>
                             امانی
                           </span>
@@ -358,10 +373,8 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
         onClose={() => setConfirmDel(null)}
         onYes={() => {
           if (confirmDel) {
-            const isDebtSettlement = confirmDel.isDebtSettlement === true ||
-              confirmDel.note === "تسویهٔ بدهی" || confirmDel.note === "دریافت طلب";
             mutate((draft) => {
-              if (isDebtSettlement && confirmDel.linkedDebtId) {
+              if (confirmIsDebtSettlement && confirmDel.linkedDebtId) {
                 const debt = draft.debts.find((item) => item.id === confirmDel.linkedDebtId);
                 if (debt) debt.paid = Math.max(0, debt.paid - confirmDel.amount);
               }
@@ -378,13 +391,13 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
             }, "تراکنش حذف شد و پیوندهای مالی به‌روز شدند");
             toast("warn", confirmDel.linkedInstallmentId
               ? "تراکنش حذف شد و پرداخت قسط دوباره در دسترس است."
-              : isDebtSettlement
-                ? "تسویه حذف شد و مبلغ آن از پرداخت‌شدهٔ بدهی/طلب کم شد."
+              : confirmIsDebtSettlement && confirmDel.linkedDebtId
+                ? "تسویه حذف شد؛ مبلغ از پرداخت‌شدهٔ بدهی/طلب کم شد."
                 : "حذف شد — تا ۳۰ روز از سطل زباله قابل بازگردانی است.");
           }
         }}
         title="حذف تراکنش"
-        desc={`آیا از حذف «${confirmDel?.note || confirmDel?.title}» مطمئن هستید؟ تا ۳۰ روز از سطل زباله فرصت بازگردانی دارید.`}
+        desc={`آیا از حذف «${confirmDel?.note || confirmDel?.title}» مطمئن هستید؟${confirmDeleteWarnings ? ` ${confirmDeleteWarnings}` : ""} تا ۳۰ روز از سطل زباله فرصت بازگردانی دارید.`}
         yesLabel="بله، حذف شود"
       />
     </div>
