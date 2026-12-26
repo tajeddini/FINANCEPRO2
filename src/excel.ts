@@ -4,8 +4,9 @@
    حدود ۹۰۰ کیلوبایت از باندلٔ اولیهٔ اپ خارج شود. */
 import type ExcelJS from "exceljs";
 import { getTags, isReportableTx, type AppState, type Tx } from "./lib/data";
-import { faDate, jalaliDateStr, toEnDigits } from "./lib/utils";
+import { addJalaliMonths, faDate, jalaliDateStr, jalaliMonthRange, jalaliToday, toEnDigits } from "./lib/utils";
 import { exportFile } from "./lib/native-files";
+import { computeAccountPeriodBalances, type AccountPeriodBalances } from "./lib/period-balances";
 
 /** دانلود/اشتراک فایل — در اندروید برگهٔ ذخیرهٔ بومی باز می‌شود، در وب دانلود مرورگری */
 function download(blob: Blob, name: string) {
@@ -77,13 +78,33 @@ function totalRow(ws: ExcelJS.Worksheet, label: string, value: number, col: numb
   r.eachCell({ includeEmpty: true }, (c) => { c.border = thinBorder; });
 }
 
+function addBalanceTotalsRow(ws: ExcelJS.Worksheet, label: string, values: (number | string)[]) {
+  const row = ws.addRow([label, ...values]);
+  row.height = 24;
+  row.eachCell({ includeEmpty: true }, (cell, column) => {
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10.5, name: "Vazirmatn" };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: PINE } };
+    cell.border = thinBorder;
+    cell.alignment = { vertical: "middle", horizontal: column === 1 ? "right" : "center" };
+    if (column >= 3 && typeof cell.value === "number") cell.numFmt = NUM_FMT;
+  });
+  return row;
+}
+
 /* ---------- برگهٔ خلاصه ---------- */
-function summarySheet(wb: ExcelJS.Workbook, s: AppState, txs: Tx[], periodLabel: string) {
+function summarySheet(
+  wb: ExcelJS.Workbook,
+  s: AppState,
+  txs: Tx[],
+  periodLabel: string,
+  rangeBalances: AccountPeriodBalances,
+) {
   const ws = wb.addWorksheet("خلاصه", { views: [{ rightToLeft: true, showGridLines: false }] });
   ws.getColumn(1).width = 4;
   ws.getColumn(2).width = 30;
   ws.getColumn(3).width = 22;
   ws.getColumn(4).width = 22;
+  ws.getColumn(5).width = 22;
 
   const title = ws.getRow(2);
   title.getCell(2).value = "گزارش مدیریت مالی — فایننس‌پرو";
@@ -147,32 +168,57 @@ function summarySheet(wb: ExcelJS.Workbook, s: AppState, txs: Tx[], periodLabel:
 
   r += 1;
   const h2 = ws.getRow(r++);
-  h2.getCell(2).value = "موجودی حساب‌ها";
+  h2.getCell(2).value = `موجودی حساب‌ها — ${periodLabel}`;
   h2.getCell(2).font = { bold: true, size: 13, color: { argb: PINE }, name: "Lalezar" };
+  const accountHeader = ws.getRow(r++);
+  ["نام حساب", "اول بازه", "آخر بازه", "فعلی"].forEach((value, index) => {
+    const cell = accountHeader.getCell(index + 2);
+    cell.value = value;
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10.5, name: "Vazirmatn" };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: PINE } };
+    cell.border = thinBorder;
+    cell.alignment = { vertical: "middle", horizontal: index === 0 ? "right" : "center" };
+  });
+  const balanceByAccount = new Map(rangeBalances.accounts.map((balance) => [balance.accountId, balance]));
   for (const a of s.accounts) {
+    const balances = balanceByAccount.get(a.id);
     const row = ws.getRow(r++);
-    row.getCell(2).value = `${a.name} (${a.type})`;
+    row.getCell(2).value = a.name;
     row.getCell(2).font = { size: 10.5, name: "Vazirmatn" };
-    row.getCell(3).value = a.balance;
-    row.getCell(3).numFmt = NUM_FMT;
-    row.getCell(3).font = { bold: true, size: 10.5, name: "Vazirmatn", color: { argb: a.balance < 0 ? "FFC24A3D" : PINE } };
-    row.getCell(3).alignment = { horizontal: "center" };
+    const values = [balances?.openingBalance ?? 0, balances?.closingBalance ?? 0, a.balance];
+    values.forEach((value, index) => {
+      const cell = row.getCell(index + 3);
+      cell.value = value;
+      cell.numFmt = NUM_FMT;
+      cell.font = { bold: true, size: 10.5, name: "Vazirmatn", color: { argb: value < 0 ? "FFC24A3D" : PINE } };
+      cell.alignment = { horizontal: "center" };
+      cell.border = thinBorder;
+    });
   }
 }
 
 /* ---------- خروجی اصلی ---------- */
-export async function exportExcel(s: AppState, opts?: { txs?: Tx[]; periodLabel?: string }) {
+export async function exportExcel(s: AppState, opts?: {
+  txs?: Tx[];
+  periodLabel?: string;
+  range?: { from: string; to: string };
+}) {
   /* لود داینامیک — فقط هنگام گرفتن خروجی اکسل دانلود می‌شود */
   const { default: ExcelLib } = await import("exceljs");
   const wb: ExcelJS.Workbook = new ExcelLib.Workbook();
   wb.creator = "FinancePro";
   wb.lastModifiedBy = "FinancePro";
+  const rangeBalances = computeAccountPeriodBalances(s, opts?.range ?? { from: "", to: "" });
+  const now = jalaliToday();
+  const prevMonth = addJalaliMonths(now.jy, now.jm, -1);
+  const prevMonthRange = jalaliMonthRange(prevMonth.jy, prevMonth.jm);
+  const prevMonthBalances = computeAccountPeriodBalances(s, prevMonthRange);
   const txs = [...(opts?.txs ?? s.transactions)].sort((a, b) => (b.date + b.createdAt).toString().localeCompare((a.date + a.createdAt).toString()));
   const periodLabel = opts?.periodLabel ?? "همهٔ دوره‌ها";
   const income = txs.filter((t) => t.type === "income" && isReportableTx(t)).reduce((a, t) => a + t.amount, 0);
   const expense = txs.filter((t) => t.type === "expense" && isReportableTx(t)).reduce((a, t) => a + t.amount, 0);
 
-  summarySheet(wb, s, txs, periodLabel);
+  summarySheet(wb, s, txs, periodLabel, rangeBalances);
 
   const tags = getTags(s);
   const tagName = (id?: string) => tags.find((x) => x.id === id)?.label ?? "—";
@@ -225,72 +271,139 @@ export async function exportExcel(s: AppState, opts?: { txs?: Tx[]; periodLabel?
   zebra(w2, 2, i2 - 1, [2, 3, 5], [4]);
 
   const w3 = makeSheet(wb, "حساب‌ها", [
-    { h: "نام حساب", w: 24 }, { h: "نوع", w: 18 }, { h: "موجودی اولیه", w: 18 }, { h: "ماندهٔ فعلی", w: 18 },
+    { h: "نام حساب", w: 24 }, { h: "نوع", w: 18 }, { h: "موجودی اول بازه", w: 18 }, { h: "ورودی بازه", w: 18 },
+    { h: "خروجی بازه", w: 18 }, { h: "موجودی آخر بازه", w: 18 }, { h: "تغییر خالص", w: 18 }, { h: "ماندهٔ فعلی", w: 18 },
   ]);
-  s.accounts.forEach((a) => w3.addRow({ c0: a.name, c1: a.type, c2: a.initial, c3: a.balance }));
-  zebra(w3, 2, s.accounts.length + 1, [2], [3, 4]);
-  totalRow(w3, "جمع ماندهٔ حساب‌ها", s.accounts.reduce((x, a) => x + a.balance, 0), 4);
+  const rangeBalanceByAccount = new Map(rangeBalances.accounts.map((balance) => [balance.accountId, balance]));
+  s.accounts.forEach((account) => {
+    const balance = rangeBalanceByAccount.get(account.id);
+    w3.addRow({
+      c0: account.name,
+      c1: account.type,
+      c2: balance?.openingBalance ?? 0,
+      c3: balance?.totalIn ?? 0,
+      c4: balance?.totalOut ?? 0,
+      c5: balance?.closingBalance ?? 0,
+      c6: balance?.change ?? 0,
+      c7: account.balance,
+    });
+  });
+  zebra(w3, 2, s.accounts.length + 1, [2], [3, 4, 5, 6, 7, 8]);
+  s.accounts.forEach((account, index) => {
+    const change = rangeBalanceByAccount.get(account.id)?.change ?? 0;
+    const cell = w3.getRow(index + 2).getCell(7);
+    cell.font = {
+      ...cell.font,
+      bold: true,
+      color: { argb: change > 0 ? "FF1F7A56" : change < 0 ? "FFC24A3D" : GRAY },
+    };
+  });
+  addBalanceTotalsRow(w3, "جمع همهٔ حساب‌ها", [
+    "",
+    rangeBalances.totals.openingBalance,
+    rangeBalances.totals.totalIn,
+    rangeBalances.totals.totalOut,
+    rangeBalances.totals.closingBalance,
+    rangeBalances.totals.change,
+    s.accounts.reduce((sum, account) => sum + account.balance, 0),
+  ]);
 
-  const w4 = makeSheet(wb, "بدهی‌ها و طلب‌ها", [
+  const w4 = makeSheet(wb, "موجودی ماه قبل", [
+    { h: "نام حساب", w: 24 }, { h: "نوع", w: 18 }, { h: "موجودی اول ماه", w: 18 }, { h: "ورودی ماه", w: 18 },
+    { h: "خروجی ماه", w: 18 }, { h: "موجودی آخر ماه", w: 18 }, { h: "تغییر خالص", w: 18 }, { h: "تعداد گردش", w: 14 },
+  ]);
+  prevMonthBalances.accounts.forEach((balance) => {
+    const account = s.accounts.find((item) => item.id === balance.accountId);
+    w4.addRow({
+      c0: balance.accountName,
+      c1: account?.type ?? "",
+      c2: balance.openingBalance,
+      c3: balance.totalIn,
+      c4: balance.totalOut,
+      c5: balance.closingBalance,
+      c6: balance.change,
+      c7: balance.activityCount,
+    });
+  });
+  zebra(w4, 2, prevMonthBalances.accounts.length + 1, [2, 8], [3, 4, 5, 6, 7, 8]);
+  prevMonthBalances.accounts.forEach((balance, index) => {
+    const cell = w4.getRow(index + 2).getCell(7);
+    cell.font = {
+      ...cell.font,
+      bold: true,
+      color: { argb: balance.change > 0 ? "FF1F7A56" : balance.change < 0 ? "FFC24A3D" : GRAY },
+    };
+  });
+  addBalanceTotalsRow(w4, "جمع همهٔ حساب‌ها", [
+    "",
+    prevMonthBalances.totals.openingBalance,
+    prevMonthBalances.totals.totalIn,
+    prevMonthBalances.totals.totalOut,
+    prevMonthBalances.totals.closingBalance,
+    prevMonthBalances.totals.change,
+    prevMonthBalances.accounts.reduce((sum, account) => sum + account.activityCount, 0),
+  ]);
+
+  const w5 = makeSheet(wb, "بدهی‌ها و طلب‌ها", [
     { h: "نوع", w: 10 }, { h: "طرف حساب", w: 22 }, { h: "مبلغ کل", w: 16 }, { h: "پرداخت‌شده", w: 16 },
     { h: "باقی‌مانده", w: 16 }, { h: "سررسید", w: 15 }, { h: "یادداشت", w: 26 },
   ]);
-  s.debts.forEach((d) => w4.addRow({
+  s.debts.forEach((d) => w5.addRow({
     c0: d.kind === "debt" ? "بدهی" : d.kind === "credit" ? "طلب" : "امانت (متعلق به دیگری)", c1: d.person, c2: d.amount, c3: d.paid,
     c4: d.amount - d.paid, c5: d.due ? faDate(d.due) : "—", c6: d.note ?? "—",
   }));
-  zebra(w4, 2, s.debts.length + 1, [1], [3, 4, 5]);
+  zebra(w5, 2, s.debts.length + 1, [1], [3, 4, 5]);
 
-  const w5 = makeSheet(wb, "اقساط", [
+  const w6 = makeSheet(wb, "اقساط", [
     { h: "عنوان", w: 26 }, { h: "مبلغ کل", w: 16 }, { h: "قسط ماهانه", w: 15 }, { h: "تعداد ماه", w: 11 },
     { h: "پرداخت‌شده", w: 12 }, { h: "پیشرفت", w: 10 },
   ]);
   s.installments.forEach((x, idx) => {
-    w5.addRow({ c0: x.title, c1: x.total, c2: x.amountPerMonth, c3: x.months, c4: x.paidCount, c5: x.months > 0 ? x.paidCount / x.months : 0 });
-    w5.getRow(idx + 2).getCell(6).numFmt = "0%";
+    w6.addRow({ c0: x.title, c1: x.total, c2: x.amountPerMonth, c3: x.months, c4: x.paidCount, c5: x.months > 0 ? x.paidCount / x.months : 0 });
+    w6.getRow(idx + 2).getCell(6).numFmt = "0%";
   });
-  zebra(w5, 2, s.installments.length + 1, [4, 5, 6], [1, 2]);
+  zebra(w6, 2, s.installments.length + 1, [4, 5, 6], [1, 2]);
 
-  const w6 = makeSheet(wb, "بودجه‌ها", [
+  const w7 = makeSheet(wb, "بودجه‌ها", [
     { h: "دسته", w: 22 }, { h: "سقف ماهانه", w: 17 }, { h: "خرجِ بازه", w: 17 }, { h: "باقی‌مانده", w: 17 }, { h: "وضعیت", w: 13 },
   ]);
   s.budgets.forEach((b, idx) => {
     const spent = txs.filter((t) => t.categoryId === b.categoryId && t.type === "expense" && isReportableTx(t)).reduce((x, t) => x + t.amount, 0);
-    w6.addRow({
+    w7.addRow({
       c0: s.categories.find((c) => c.id === b.categoryId)?.name ?? "—", c1: b.limit, c2: spent,
       c3: b.limit - spent, c4: spent > b.limit ? "مازاد بر سقف" : "در محدوده",
     });
-    const st = w6.getRow(idx + 2).getCell(5);
+    const st = w7.getRow(idx + 2).getCell(5);
     st.font = { bold: true, size: 10.5, name: "Vazirmatn", color: { argb: spent > b.limit ? "FFC24A3D" : "FF1F7A56" } };
   });
-  zebra(w6, 2, s.budgets.length + 1, [5], [2, 3, 4]);
+  zebra(w7, 2, s.budgets.length + 1, [5], [2, 3, 4]);
 
-  const w7 = makeSheet(wb, "دارایی‌ها و اهداف", [
+  const w8 = makeSheet(wb, "دارایی‌ها و اهداف", [
     { h: "بخش", w: 16 }, { h: "عنوان", w: 26 }, { h: "ارزش ۱", w: 18 }, { h: "ارزش ۲", w: 18 }, { h: "توضیح", w: 22 },
   ]);
-  s.savings_goals.forEach((g) => w7.addRow({ c0: "هدف پس‌انداز", c1: g.title, c2: g.saved, c3: g.target, c4: g.deadline ? `مهلت: ${faDate(g.deadline)}` : "—" }));
-  s.assets.forEach((a) => w7.addRow({ c0: "دارایی", c1: a.name, c2: a.buyPrice * a.qty, c3: a.nowPrice * a.qty, c4: `تعداد: ${a.qty}` }));
-  s.currencies.forEach((c) => w7.addRow({ c0: "ارز", c1: `${c.name} (${c.symbol})`, c2: c.qty, c3: c.rate * c.qty, c4: `نرخ: ${c.rate.toLocaleString("fa-IR")}` }));
-  s.subscriptions.forEach((x) => w7.addRow({ c0: "اشتراک", c1: x.name, c2: x.amount, c3: x.cycle === "monthly" ? x.amount * 12 : x.amount, c4: `تمدید: ${faDate(x.renew)}` }));
-  zebra(w7, 2, s.savings_goals.length + s.assets.length + s.currencies.length + s.subscriptions.length + 1, [1], [3, 4]);
+  s.savings_goals.forEach((g) => w8.addRow({ c0: "هدف پس‌انداز", c1: g.title, c2: g.saved, c3: g.target, c4: g.deadline ? `مهلت: ${faDate(g.deadline)}` : "—" }));
+  s.assets.forEach((a) => w8.addRow({ c0: "دارایی", c1: a.name, c2: a.buyPrice * a.qty, c3: a.nowPrice * a.qty, c4: `تعداد: ${a.qty}` }));
+  s.currencies.forEach((c) => w8.addRow({ c0: "ارز", c1: `${c.name} (${c.symbol})`, c2: c.qty, c3: c.rate * c.qty, c4: `نرخ: ${c.rate.toLocaleString("fa-IR")}` }));
+  s.subscriptions.forEach((x) => w8.addRow({ c0: "اشتراک", c1: x.name, c2: x.amount, c3: x.cycle === "monthly" ? x.amount * 12 : x.amount, c4: `تمدید: ${faDate(x.renew)}` }));
+  zebra(w8, 2, s.savings_goals.length + s.assets.length + s.currencies.length + s.subscriptions.length + 1, [1], [3, 4]);
 
-  const w8 = makeSheet(wb, "برچسب‌ها", [
+  const w9 = makeSheet(wb, "برچسب‌ها", [
     { h: "برچسب", w: 24 }, { h: "توضیح", w: 34 }, { h: "تعداد تراکنش", w: 14 }, { h: "جمع (تومان)", w: 17 }, { h: "سهم از هزینه", w: 13 },
   ]);
   const tagExpense = txs.filter((t) => t.type === "expense" && isReportableTx(t));
   tags.forEach((tg, idx) => {
     const list = tagExpense.filter((t) => t.tag === tg.id);
     const sum = list.reduce((a, t) => a + t.amount, 0);
-    w8.addRow({ c0: tg.label, c1: tg.desc || "—", c2: list.length, c3: sum, c4: expense > 0 ? sum / expense : 0 });
-    w8.getRow(idx + 2).getCell(5).numFmt = "0.0%";
+    w9.addRow({ c0: tg.label, c1: tg.desc || "—", c2: list.length, c3: sum, c4: expense > 0 ? sum / expense : 0 });
+    w9.getRow(idx + 2).getCell(5).numFmt = "0.0%";
   });
-  zebra(w8, 2, tags.length + 1, [3, 5], [4]);
+  zebra(w9, 2, tags.length + 1, [3, 5], [4]);
 
-  const w9 = makeSheet(wb, "یادداشت‌ها", [
+  const w10 = makeSheet(wb, "یادداشت‌ها", [
     { h: "عنوان", w: 26 }, { h: "دسته", w: 14 }, { h: "تاریخ شمسی", w: 16 }, { h: "سنجاق", w: 9 }, { h: "متن", w: 50 },
   ]);
-  s.notes.forEach((n) => w9.addRow({ c0: n.title, c1: n.cat ?? "—", c2: faDate(n.date), c3: n.pinned ? "بله" : "—", c4: n.body || "—" }));
-  zebra(w9, 2, s.notes.length + 1, [4], []);
+  s.notes.forEach((n) => w10.addRow({ c0: n.title, c1: n.cat ?? "—", c2: faDate(n.date), c3: n.pinned ? "بله" : "—", c4: n.body || "—" }));
+  zebra(w10, 2, s.notes.length + 1, [4], []);
 
   const buf = await wb.xlsx.writeBuffer();
   download(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `financepro-${periodLabel.replace(/\s+/g, "-")}.xlsx`);

@@ -339,7 +339,7 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
           <button className="btn btn-mint btn-sm" onClick={openReport}>
             <Sparkles className="w-4 h-4" /> گزارش هوشمند
           </button>
-          <button className="btn btn-gold btn-sm" onClick={() => { exportExcel(state, { txs: monthTxs, periodLabel: pf.label }); toast("ok", "فایل اکسل چندبرگی دانلود شد."); }}>
+          <button className="btn btn-gold btn-sm" onClick={() => { exportExcel(state, { txs: monthTxs, periodLabel: pf.label, range: pf.range }); toast("ok", "فایل اکسل چندبرگی دانلود شد."); }}>
             <Download className="w-4 h-4" /> خروجی اکسل
           </button>
           <button className="btn btn-ghost btn-sm" onClick={() => { exportCSV(state); toast("ok", "خروجی CSV دانلود شد."); }}>
