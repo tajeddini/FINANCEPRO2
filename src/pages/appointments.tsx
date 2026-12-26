@@ -3,26 +3,32 @@ import { useEffect, useMemo, useState } from "react";
 import { Bell, CalendarDays, Clock3, FileDown, Plus, TrendingUp } from "lucide-react";
 import { useStore, type AppState, type Appointment, type ImportantDate } from "../lib/data";
 import {
-  addJalaliMonths, daysBetweenISO, faDate, faMoney, faNum, faTime, fireNotification, inRange, isoToJalali, jalaliDateStr, jalaliFirstOffset,
-  jalaliMonthLen, jalaliMonthRange, jalaliShort, jalaliToISO, jalaliToday, MONTHS_FA, playChime, todayISO,
-  nextAnnualJalaliDate, uid, useNow, WEEKDAYS_MIN,
+  addJalaliMonths, daysBetweenISO, faDate, faMoney, faNum, faTime, fireNotification, inRange, isoToJalali, jalaliFirstOffset,
+  jalaliMonthLen, jalaliMonthRange, jalaliShort, jalaliToISO, localISODate, MONTHS_FA, playChime, todayISO,
+  nextAnnualJalaliDate, toEnDigits, uid, useNow, WEEKDAYS_FA, WEEKDAYS_MIN,
 } from "../lib/utils";
 import { DeleteBtn, EditBtn, Field, JalaliPicker, MicButton, Modal, TInput, TSelect, useToast } from "../ui";
 import { isNativePlat } from "../lib/native-files";
 import { requestNotificationPermission } from "../lib/reminders";
 import { dl } from "./shared";
 
-type DueKind = "installment" | "cheque" | "debt" | "credit" | "subscription" | "appointment" | "important";
+type DueKind = "installment" | "cheque" | "debt" | "credit" | "subscription" | "appointment" | "important" | "recurring" | "goal" | "task";
 interface DueCalendarItem { id: string; date: string; title: string; kind: DueKind; amount?: number; detail?: string; }
 
 const DUE_KIND_LABELS: Record<DueKind, string> = {
   installment: "قسط", cheque: "چک", debt: "بدهی", credit: "طلب",
   subscription: "اشتراک", appointment: "قرار", important: "تاریخ مهم",
+  recurring: "دوره‌ای", goal: "هدف", task: "کار روزانه",
 };
 const DUE_KIND_COLORS: Record<DueKind, string> = {
   installment: "var(--fp-accent)", cheque: "var(--fp-sky)", debt: "var(--fp-coral)",
   credit: "var(--fp-mint)", subscription: "#e8b04b", appointment: "var(--fp-text3)", important: "#8f7ae8",
+  recurring: "#d879c8", goal: "#4ea8de", task: "#9a7d55",
 };
+const DUE_KIND_ORDER: DueKind[] = [
+  "appointment", "installment", "cheque", "debt", "credit",
+  "subscription", "important", "recurring", "goal", "task",
+];
 
 function collectDueCalendarItems(state: AppState, view: { jy: number; jm: number }): DueCalendarItem[] {
   const monthRange = jalaliMonthRange(view.jy, view.jm);
@@ -78,6 +84,30 @@ function collectDueCalendarItems(state: AppState, view: { jy: number; jm: number
       detail: `${importantDateCategoryLabel(importantDate.category)}${importantDate.annual ? " · هر سال" : ""}`,
     });
   }
+  for (const goal of state.savings_goals) {
+    if (goal.deadline && goal.saved < goal.target) {
+      add({
+        id: `goal:${goal.id}`, date: goal.deadline, title: goal.title, kind: "goal",
+        amount: goal.target - goal.saved,
+      });
+    }
+  }
+  const monthLength = jalaliMonthLen(view.jy, view.jm);
+  for (const item of state.recurring) {
+    add({
+      id: `recurring:${item.id}`,
+      date: jalaliToISO(view.jy, view.jm, Math.min(item.dayOfMonth, monthLength)),
+      title: item.title,
+      kind: "recurring",
+      amount: item.amount,
+      detail: item.type === "income" ? "درآمد ماهانه" : "هزینهٔ ماهانه",
+    });
+  }
+  for (const task of state.daily_tasks) {
+    if (!task.done) {
+      add({ id: `task:${task.id}`, date: task.date, title: task.title, kind: "task" });
+    }
+  }
   return items;
 }
 
@@ -85,10 +115,11 @@ export default function AppointmentsPage() {
   const { state, mutate, trashItem } = useStore();
   const toast = useToast();
   const now = useNow();
-  const t = jalaliToday();
+  const today = localISODate(now);
+  const t = isoToJalali(today);
   const [view, setView] = useState({ jy: t.jy, jm: t.jm });
-  const [calendarTab, setCalendarTab] = useState<"appointments" | "due">("appointments");
-  const [selDay, setSelDay] = useState(todayISO());
+  const [calendarTab, setCalendarTab] = useState<"appointments" | "due">("due");
+  const [selDay, setSelDay] = useState(today);
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [openForm, setOpenForm] = useState(false);
   const [importantDateEditing, setImportantDateEditing] = useState<ImportantDate | null>(null);
@@ -100,15 +131,15 @@ export default function AppointmentsPage() {
 
   const dayEvents = state.appointments.filter((a) => a.date === selDay).sort((a, b) => a.time.localeCompare(b.time));
   const upcoming = state.appointments
-    .filter((a) => a.date >= todayISO() && !a.done)
+    .filter((a) => a.date >= today && !a.done)
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
     .slice(0, 5);
   const upcomingImportantDates = (state.important_dates ?? [])
     .map((item) => ({
       item,
-      nextDate: item.annual ? nextAnnualJalaliDate(item.date, todayISO()) : item.date,
+      nextDate: item.annual ? nextAnnualJalaliDate(item.date, today) : item.date,
     }))
-    .map((entry) => ({ ...entry, daysRemaining: daysBetweenISO(todayISO(), entry.nextDate) }))
+    .map((entry) => ({ ...entry, daysRemaining: daysBetweenISO(today, entry.nextDate) }))
     .sort((a, b) =>
       Number(a.daysRemaining < 0) - Number(b.daysRemaining < 0) ||
       a.daysRemaining - b.daysRemaining || a.nextDate.localeCompare(b.nextDate));
@@ -133,7 +164,7 @@ export default function AppointmentsPage() {
           <p className="text-[12.5px] font-bold mt-1 flex items-center gap-2" style={{ color: "var(--fp-text3)" }}>
             <Clock3 className="w-4 h-4" style={{ color: "var(--fp-accent)" }} />
             <span className="tabular text-[15px]" style={{ color: "var(--fp-mint)" }} dir="ltr">{faTime(now)}</span>
-            (۲۴ ساعته) · {jalaliDateStr()}
+            (۲۴ ساعته) · {WEEKDAYS_FA[(now.getDay() + 1) % 7]}، {faNum(t.jd)} {MONTHS_FA[t.jm - 1]} {faNum(t.jy)}
           </p>
         </div>
         <button className="btn btn-gold" onClick={() => { setEditing(null); setOpenForm(true); }}>
@@ -144,7 +175,7 @@ export default function AppointmentsPage() {
       <div className="flex flex-wrap gap-1.5 rise-in" role="tablist" aria-label="نمای تقویم">
         <button role="tab" aria-selected={calendarTab === "appointments"} className={`chip ${calendarTab === "appointments" ? "chip-on" : ""}`} onClick={() => setCalendarTab("appointments")}>قرارها</button>
         <button role="tab" aria-selected={calendarTab === "due"} className={`chip ${calendarTab === "due" ? "chip-on" : ""}`}
-          onClick={() => { setCalendarTab("due"); setView({ jy: t.jy, jm: t.jm }); setSelDay(todayISO()); }}>
+          onClick={() => { setCalendarTab("due"); setView({ jy: t.jy, jm: t.jm }); setSelDay(today); }}>
           تقویم سررسیدها
         </button>
       </div>
@@ -199,7 +230,7 @@ export default function AppointmentsPage() {
             <div className="flex items-center gap-2">
               <span className="font-display text-lg">{MONTHS_FA[view.jm - 1]} {faNum(view.jy)}</span>
               {!(view.jy === t.jy && view.jm === t.jm) && (
-                <button className="chip !py-0.5" onClick={() => { setView({ jy: t.jy, jm: t.jm }); setSelDay(todayISO()); }}>امروز</button>
+                <button className="chip !py-0.5" onClick={() => { setView({ jy: t.jy, jm: t.jm }); setSelDay(today); }}>امروز</button>
               )}
             </div>
             <button className="icon-btn" onClick={() => nav(-1)}><ChevR /></button>
@@ -214,7 +245,7 @@ export default function AppointmentsPage() {
               const iso = jalaliToISO(view.jy, view.jm, d);
               const evs = state.appointments.filter((a) => a.date === iso);
               const isSel = selDay === iso;
-              const isToday = iso === todayISO();
+              const isToday = iso === today;
               return (
                 <button key={d} onClick={() => setSelDay(iso)}
                   className="relative rounded-lg py-2 text-[12.5px] font-bold tabular cursor-pointer transition-all duration-150 hover:scale-105"
@@ -241,32 +272,34 @@ export default function AppointmentsPage() {
             {dayEvents.length === 0 && <p className="text-[12px] font-bold py-4 text-center" style={{ color: "var(--fp-text3)" }}>قراری در این روز نیست.</p>}
             <div className="grid gap-2">
               {dayEvents.map((a) => (
-                <div key={a.id} className="group flex items-start gap-3 rounded-xl border px-3.5 py-2.5 transition-colors hover:border-[var(--fp-mint)]" style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>
+                <div key={a.id} className="group flex flex-wrap items-start gap-3 rounded-xl border px-3.5 py-2.5 transition-colors hover:border-[var(--fp-mint)]" style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>
                   <span className="text-[12px] font-black tabular px-2 py-1 rounded-lg" style={{ background: "var(--fp-bg3)", color: "var(--fp-accent)" }} dir="ltr">{faNum(a.time)}</span>
                   <div className="flex-1 min-w-0">
                     <p className={`text-[13px] font-black break-words [overflow-wrap:anywhere] ${a.done ? "line-through opacity-50" : ""}`}>{a.title}</p>
                     {a.note && <p className="text-[10.5px] font-bold break-words [overflow-wrap:anywhere]" style={{ color: "var(--fp-text3)" }}>{a.note}</p>}
                   </div>
-                  <button className="icon-btn !w-8 !h-8" title={a.done ? "برگرداندن" : "انجام شد"}
-                    onClick={() => mutate((d) => { const x = d.appointments.find((y) => y.id === a.id); if (x) x.done = !x.done; })}>
-                    <span className="w-4 h-4 rounded-full border-2 grid place-items-center" style={{ borderColor: a.done ? "var(--fp-mint)" : "var(--fp-border2)", background: a.done ? "var(--fp-mint)" : "transparent" }}>
-                      {a.done && <svg viewBox="0 0 24 24" className="w-2.5 h-2.5" fill="none" stroke="#071b16" strokeWidth="4"><path d="M5 13l4 4 10-10" strokeLinecap="round" strokeLinejoin="round" /></svg>}
-                    </span>
-                  </button>
-                  <button className="icon-btn !w-8 !h-8" title="خروجی ICS"
-                    onClick={() => {
-                      const [y, m, dd] = a.date.split("-");
-                      const [hh, mm] = a.time.split(":");
-                      const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FinancePro//FA//", "BEGIN:VEVENT",
-                        `UID:${a.id}@financepro`, `DTSTART:${y}${m}${dd}T${hh}${mm}00`, `SUMMARY:${a.title.replace(/[,;]/g, " ")}`,
-                        "END:VEVENT", "END:VCALENDAR"].join("\r\n");
-                      dl(new Blob([ics], { type: "text/calendar" }), "appointment.ics");
-                      toast("ok", "فایل ICS دانلود شد.");
-                    }}>
-                    <FileDown className="w-4 h-4" />
-                  </button>
-                  <EditBtn onClick={() => { setEditing(a); setOpenForm(true); }} />
-                  <DeleteBtn onClick={() => trashItem("appointments", a.id, a.title)} />
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button className="icon-btn !w-8 !h-8" title={a.done ? "برگرداندن" : "انجام شد"}
+                      onClick={() => mutate((d) => { const x = d.appointments.find((y) => y.id === a.id); if (x) x.done = !x.done; })}>
+                      <span className="w-4 h-4 rounded-full border-2 grid place-items-center" style={{ borderColor: a.done ? "var(--fp-mint)" : "var(--fp-border2)", background: a.done ? "var(--fp-mint)" : "transparent" }}>
+                        {a.done && <svg viewBox="0 0 24 24" className="w-2.5 h-2.5" fill="none" stroke="#071b16" strokeWidth="4"><path d="M5 13l4 4 10-10" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                      </span>
+                    </button>
+                    <button className="icon-btn !w-8 !h-8" title="خروجی ICS"
+                      onClick={() => {
+                        const [y, m, dd] = a.date.split("-");
+                        const [hh, mm] = a.time.split(":");
+                        const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FinancePro//FA//", "BEGIN:VEVENT",
+                          `UID:${a.id}@financepro`, `DTSTART:${y}${m}${dd}T${hh}${mm}00`, `SUMMARY:${a.title.replace(/[,;]/g, " ")}`,
+                          "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+                        dl(new Blob([ics], { type: "text/calendar" }), "appointment.ics");
+                        toast("ok", "فایل ICS دانلود شد.");
+                      }}>
+                      <FileDown className="w-4 h-4" />
+                    </button>
+                    <EditBtn onClick={() => { setEditing(a); setOpenForm(true); }} />
+                    <DeleteBtn onClick={() => trashItem("appointments", a.id, a.title)} />
+                  </div>
                 </div>
               ))}
             </div>
@@ -287,26 +320,27 @@ export default function AppointmentsPage() {
                     <p className="text-[13px] font-black break-words [overflow-wrap:anywhere]">{a.title}</p>
                     <p className="text-[10.5px] font-bold" style={{ color: "var(--fp-text3)" }}>{jalaliShort(a.date)} · ساعت {faNum(a.time)}</p>
                   </div>
-                  {a.date === todayISO() && <span className="chip !cursor-default" style={{ color: "var(--fp-coral)", borderColor: "var(--fp-coral)" }}>امروز</span>}
+                  {a.date === today && <span className="chip !cursor-default" style={{ color: "var(--fp-coral)", borderColor: "var(--fp-coral)" }}>امروز</span>}
                 </div>
               ))}
             </div>
           </div>
-          <ApptForm open={openForm} onClose={() => { setOpenForm(false); setEditing(null); }} editing={editing} />
         </div>
       </div>}
       {calendarTab === "due" && (
         <DueDateCalendar
           view={view}
           today={t}
+          todayDate={today}
           selectedDate={selDay}
           itemsByDate={dueItemsByDate}
           selectedItems={selectedDueItems}
           onNavigate={navigateDueMonth}
-          onToday={() => { setView({ jy: t.jy, jm: t.jm }); setSelDay(todayISO()); }}
+          onToday={() => { setView({ jy: t.jy, jm: t.jm }); setSelDay(today); }}
           onSelectDate={setSelDay}
         />
       )}
+      <ApptForm open={openForm} onClose={() => { setOpenForm(false); setEditing(null); }} editing={editing} />
 
       <section className="card p-5 rise-in">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
@@ -351,9 +385,10 @@ export default function AppointmentsPage() {
   );
 }
 
-function DueDateCalendar({ view, today, selectedDate, itemsByDate, selectedItems, onNavigate, onToday, onSelectDate }: {
+function DueDateCalendar({ view, today, todayDate, selectedDate, itemsByDate, selectedItems, onNavigate, onToday, onSelectDate }: {
   view: { jy: number; jm: number };
   today: { jy: number; jm: number };
+  todayDate: string;
   selectedDate: string;
   itemsByDate: Map<string, DueCalendarItem[]>;
   selectedItems: DueCalendarItem[];
@@ -385,8 +420,8 @@ function DueDateCalendar({ view, today, selectedDate, itemsByDate, selectedItems
           const iso = jalaliToISO(view.jy, view.jm, day);
           const dayItems = itemsByDate.get(iso) ?? [];
           const isSelected = selectedDate === iso;
-          const isToday = iso === todayISO();
-          const kinds = [...new Set(dayItems.map((item) => item.kind))].slice(0, 4);
+          const isToday = iso === todayDate;
+          const kinds = [...new Set(dayItems.map((item) => item.kind))];
           return (
             <button key={day} type="button" onClick={() => onSelectDate(iso)} aria-label={`${faNum(day)}، ${faNum(dayItems.length)} مورد`}
               className="relative min-h-12 rounded-lg py-1 text-[12.5px] font-bold tabular cursor-pointer transition-all duration-150 hover:scale-105"
@@ -397,14 +432,22 @@ function DueDateCalendar({ view, today, selectedDate, itemsByDate, selectedItems
               }}>
               {faNum(day)}
               {dayItems.length > 0 && (
-                <span className="absolute inset-x-0 bottom-1 flex items-center justify-center gap-[3px]">
-                  {kinds.map((kind) => <i key={kind} className="w-1.5 h-1.5 rounded-full not-italic" style={{ background: isSelected ? "#071b16" : DUE_KIND_COLORS[kind] }} />)}
-                  <span className="text-[8px] font-black leading-none">{faNum(dayItems.length)}</span>
+                <span className="absolute inset-x-0 bottom-0.5 flex flex-wrap items-center justify-center gap-[2px] px-0.5">
+                  {kinds.map((kind) => <i key={kind} className="w-1 h-1 rounded-full not-italic" style={{ background: DUE_KIND_COLORS[kind] }} />)}
+                  <span className="text-[8px] font-black leading-none" style={{ color: isSelected ? "#071b16" : "var(--fp-text3)" }}>{faNum(dayItems.length)}</span>
                 </span>
               )}
             </button>
           );
         })}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1" aria-label="راهنمای رنگ تقویم">
+        {DUE_KIND_ORDER.map((kind) => (
+          <span key={kind} className="flex items-center gap-1 text-[9.5px] font-bold whitespace-nowrap" style={{ color: "var(--fp-text3)" }}>
+            <i className="w-2 h-2 rounded-full not-italic" style={{ background: DUE_KIND_COLORS[kind] }} />
+            {DUE_KIND_LABELS[kind]}
+          </span>
+        ))}
       </div>
       <div className="mt-5">
         <p className="text-[12px] font-black mb-2" style={{ color: "var(--fp-text3)" }}>سررسیدهای {faDate(selectedDate)}</p>
@@ -540,15 +583,19 @@ function ApptForm({ open, onClose, editing }: { open: boolean; onClose: () => vo
 
   const save = () => {
     if (!title.trim()) return toast("warn", "عنوان قرار را بنویسید.");
+    const normalizedTime = toEnDigits(time.trim());
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(normalizedTime)) {
+      return toast("warn", "ساعت را به قالب ۲۴ ساعته مثل 18:30 وارد کنید.");
+    }
     if (editing) {
       mutate((d) => {
         const a = d.appointments.find((x) => x.id === editing.id);
-        if (a) Object.assign(a, { title: title.trim(), date, time, note: note.trim() || undefined });
+        if (a) Object.assign(a, { title: title.trim(), date, time: normalizedTime, note: note.trim() || undefined });
       }, `قرار «${title.trim()}» ویرایش شد`);
       toast("ok", "قرار ویرایش شد.");
     } else {
       mutate((d) => {
-        d.appointments.push({ id: uid(), title: title.trim(), date, time, note: note.trim() || undefined });
+        d.appointments.push({ id: uid(), title: title.trim(), date, time: normalizedTime, note: note.trim() || undefined });
       }, `قرار «${title.trim()}» ثبت شد`);
       toast("ok", "قرار ثبت شد.");
     }
