@@ -163,7 +163,7 @@ const parseBankMelli = (text: string, accountIdentifier: string, receivedAt?: nu
   const accountLine = new RegExp(`^حساب\\s*:\\s*${identifierPattern(accountIdentifier)}$`);
   if (!lines.some((line) => accountLine.test(line))) return null;
 
-  const amountPattern = /^(انتقال|برداشت|واریز|مبلغ)\s*:\s*([+-]?\s*[0-9][0-9,]*|[0-9][0-9,]*\s*[+-])\s*$/;
+  const amountPattern = /^(?:(انتقال|برداشت|واریز|مبلغ|خرید\s*اینترنتی|خرید|اصلاحیه|پرداخت|کارمزد|سود|برگشت|شاپرک)(?:\s*:\s*|\s+))?([+-]?\s*[0-9][0-9,]*|[0-9][0-9,]*\s*[+-])\s*$/;
   const amountEntry = lines
     .map((line) => ({ line, match: line.match(amountPattern) }))
     .find((entry) => entry.match);
@@ -171,7 +171,11 @@ const parseBankMelli = (text: string, accountIdentifier: string, receivedAt?: nu
 
   const [, label, amountText] = amountEntry.match;
   const signMatch = amountText.match(/[+-]/);
-  const sign = signMatch?.[0] ?? (label === "برداشت" ? "-" : label === "واریز" ? "+" : "");
+  const normalizedLabel = label?.replace(/\s+/g, "");
+  const inferredSign = ["برداشت", "خرید", "خریداینترنتی", "پرداخت", "کارمزد"].includes(normalizedLabel ?? "")
+    ? "-"
+    : ["واریز", "اصلاحیه", "سود", "برگشت"].includes(normalizedLabel ?? "") ? "+" : "";
+  const sign = signMatch?.[0] ?? inferredSign;
   if (!sign) return null;
   const amount = parseAmount(amountText);
   if (amount <= 0) return null;
@@ -195,6 +199,7 @@ const parseBankMelli = (text: string, accountIdentifier: string, receivedAt?: nu
     dateISO: localDateISO(date),
     balance,
     balanceToman: balance == null ? undefined : Math.round(balance / 10),
+    ...(label ? { note: label } : {}),
     source: "melli",
     confidence: "high",
     rawAmount: amount,
@@ -492,4 +497,7 @@ export const SMS_SAMPLES: { label: string; text: string }[] = [
   { label: "رسالت — برداشت", text: "10.10070145.1\n-1,837,880\n06/19_01:30\nمانده:2,111,364,214" },
   { label: "بانک ملی — واریز", text: "بانك ملي ايران\nانتقال:+90,000,000\nحساب:83008\nمانده:310,654,858\n0601-12:51" },
   { label: "بانک ملی — برداشت", text: "بانك ملي ايران\nبرداشت:-16,000,000\nحساب:83008\nمانده:5,536,400\n0615-19:54" },
+  { label: "بانک ملی — مبلغ بدون برچسب", text: "بانك ملي ايران\n278,335,935+\nحساب:83008\nمانده:1,248,292,308\n0929-13:42" },
+  { label: "بانک ملی — خرید اینترنتی", text: "بانك ملي ايران\nخريداينترنتي:-2,573,010\nحساب:83008\nمانده:1,117,174,774\n1002-18:04" },
+  { label: "بانک ملی — اصلاحیه", text: "بانك ملي ايران\nاصلاحيه:+32,021,500\nحساب:83008\nمانده:1,117,174,774\n1002-18:05" },
 ];

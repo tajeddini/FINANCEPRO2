@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { catById, getTags, isReportableTx, sumTx, useStore, type QuickTemplate } from "../lib/data";
 import {
-  daysBetweenISO, faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliShort, jalaliToday,
+  addDaysISO, daysBetweenISO, faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliShort, jalaliToday,
   readLastBackupAt,
   localISODate, todayISO, uid, useCountUp,
 } from "../lib/utils";
@@ -37,7 +37,7 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
   const [lastBackupAt, setLastBackupAt] = useState(readLastBackupAt);
   const [backupReminderDismissed, setBackupReminderDismissed] = useState(false);
   const t = jalaliToday();
-  const scanFromDate = state.prefs.smsScanFromDate ?? todayISO();
+  const scanFromDate = state.prefs.smsScanFromDate ?? addDaysISO(todayISO(), -30);
   const mr = jalaliMonthRange(t.jy, t.jm);
   const monthTxs = state.transactions.filter((x) => inRange(x.date, mr));
   const income = sumTx(monthTxs, "income");
