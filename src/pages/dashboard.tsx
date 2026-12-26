@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownRight, ArrowUpLeft, Bot, CheckCircle2, Coins, Download, Landmark, Lightbulb, MessageSquare, Plus, Receipt, RefreshCw, Scan, Sparkles, Wallet,
 } from "lucide-react";
-import { catById, getTags, sumTx, useStore, type QuickTemplate } from "../lib/data";
+import { catById, getTags, isReportableTx, sumTx, useStore, type QuickTemplate } from "../lib/data";
 import {
   daysBetweenISO, faMoney, faNum, inRange, jalaliDateStr, jalaliMonthRange, jalaliShort, jalaliToday,
   readLastBackupAt,
@@ -37,7 +37,7 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
   const [lastBackupAt, setLastBackupAt] = useState(readLastBackupAt);
   const [backupReminderDismissed, setBackupReminderDismissed] = useState(false);
   const t = jalaliToday();
-  const scanFromDate = state.prefs.smsScanFromDate ?? t.jy + "-" + String(t.jm).padStart(2, "0") + "-" + String(t.jd).padStart(2, "0");
+  const scanFromDate = state.prefs.smsScanFromDate ?? todayISO();
   const mr = jalaliMonthRange(t.jy, t.jm);
   const monthTxs = state.transactions.filter((x) => inRange(x.date, mr));
   const income = sumTx(monthTxs, "income");
@@ -126,8 +126,10 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
     return pts.reverse();
   }, [state.transactions, total]);
 
-  const recent = [...state.transactions].sort((a, b) => (b.date + b.createdAt).toString().localeCompare((a.date + a.createdAt).toString())).slice(0, 6);
-  const challenge = state.challenges[0];
+  const recent = [...state.transactions]
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+    .slice(0, 6);
+  const challenge = state.challenges.find((c) => c.target > c.saved) ?? state.challenges[0];
   const currenciesTotal = state.currencies.reduce((s, c) => s + c.rate * c.qty, 0);
   const submitNaturalTransaction = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -151,7 +153,7 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
 
   /* تحلیل رفتار خرج این ماه بر اساس برچسب‌ها */
   const tagAnalysis = useMemo(() => {
-    const expTxs = monthTxs.filter((x) => x.type === "expense" && !x.reimbursable);
+    const expTxs = monthTxs.filter((x) => x.type === "expense" && isReportableTx(x));
     const byTag = new Map<string, { label: string; color: string; sum: number; count: number }>();
     let untagged = 0;
     for (const x of expTxs) {
@@ -272,10 +274,18 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
             <div className="flex gap-2">
               <span className="chip !py-1 !px-2 text-[10px]">{recentSms.length}</span>
               <button className="btn btn-ghost btn-sm" onClick={async () => {
-                const granted = await checkSmsPermissions();
-                if (!granted) { await openSmsAppSettings(); return; }
-                const items = await scanInboxForBankMessages(scanFromDate);
-                toast("ok", items.length ? `${items.length} پیام بانکی برای بررسی پیدا شد.` : "پیام بانکی جدیدی پیدا نشد.");
+                try {
+                  const granted = await checkSmsPermissions();
+                  if (!granted) { await openSmsAppSettings(); return; }
+                  const items = await scanInboxForBankMessages(scanFromDate);
+                  toast("ok", items.length ? `${items.length} پیام بانکی برای بررسی پیدا شد.` : "پیام بانکی جدیدی پیدا نشد.");
+                } catch (error) {
+                  toast("err", error instanceof Error
+                    ? `اسکن پیامک‌های بانکی ناموفق بود: ${error.message}`
+                    : "اسکن پیامک‌های بانکی ناموفق بود؛ دوباره تلاش کنید.");
+                } finally {
+                  setPendingSms(loadPendingSms());
+                }
               }} title="اسکن پیامک‌های جدید">
                 <Scan className="w-4 h-4" />
               </button>
@@ -357,6 +367,8 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
           <p className="text-[10.5px] font-bold leading-5 mt-1" style={{ color: "var(--fp-text3)" }}>
             برآورد بر پایهٔ میانگین خرج روزانهٔ {faMoney(monthEndForecast.dailyExpense)} تومان است؛ تضمینی نیست.
             {monthEndForecast.recurringIncome > 0 && ` درآمد دوره‌ایِ سررسیدنشده: ${faMoney(monthEndForecast.recurringIncome)} تومان.`}
+            {monthEndForecast.recurringExpense > 0 && ` هزینهٔ دوره‌ایِ سررسیدنشده: ${faMoney(monthEndForecast.recurringExpense)} تومان.`}
+            {monthEndForecast.upcomingInstallments > 0 && ` اقساط پیش‌رو تا پایان ماه: ${faMoney(monthEndForecast.upcomingInstallments)} تومان.`}
           </p>
         </div>
         <div className="card p-5">
@@ -415,9 +427,11 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
                   <CatGlyph icon={c?.icon} color={c?.color} className="w-8 h-8 rounded-lg" iconClass="w-4 h-4" />
                   <div className="min-w-0 flex-1">
                     <p className="text-[12px] font-black break-words [overflow-wrap:anywhere]">{x.note || x.title}</p>
-                    <p className="text-[9.5px] font-bold flex items-center gap-1" style={{ color: "var(--fp-text3)" }}>
+                    <p className="text-[9.5px] font-bold flex flex-wrap items-center gap-1" style={{ color: "var(--fp-text3)" }}>
                       {jalaliShort(x.date)}
                       {x.source === "bot" && <span className="flex items-center gap-0.5" style={{ color: "var(--fp-sky)" }}><Bot className="w-3 h-3" /> ربات</span>}
+                      {x.isDebtSettlement && <span className="rounded-full border px-1.5 py-0.5 text-[8px]" style={{ borderColor: "var(--fp-border)", background: "color-mix(in srgb, var(--fp-text3) 8%, transparent)" }}>تسویه</span>}
+                      {x.reimbursable && <span className="rounded-full border px-1.5 py-0.5 text-[8px]" style={{ borderColor: "var(--fp-border)", background: "color-mix(in srgb, var(--fp-text3) 8%, transparent)" }}>قابل‌بازگشت</span>}
                     </p>
                   </div>
                   <span className="text-[12px] font-black tabular shrink-0 whitespace-nowrap" style={{ color: x.type === "income" ? "var(--fp-mint)" : "var(--fp-coral)" }}>
@@ -446,7 +460,12 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
         )}
         {currenciesTotal > 0 && (
           <div className="card p-5 rise-in" style={{ ["--d" as string]: "200ms" }}>
-            <Head icon={<Coins className="w-4.5 h-4.5" />} title="ارز خارجی" />
+            <div className="flex items-center justify-between gap-3">
+              <Head icon={<Coins className="w-4.5 h-4.5" />} title="ارز خارجی" />
+              <span className="text-[11px] font-black tabular whitespace-nowrap" style={{ color: "var(--fp-text2)" }}>
+                {faMoney(currenciesTotal)} <span className="text-[9.5px] font-bold" style={{ color: "var(--fp-text3)" }}>تومان</span>
+              </span>
+            </div>
             <div className="grid gap-2 mt-3">
               {state.currencies.map((c) => (
                 <div key={c.id} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">
@@ -525,7 +544,10 @@ function StatCard({ icon, title, value, suffix, color, hide, onHide, foot, ring 
       <p className="font-display text-[clamp(1.25rem,5.5vw,1.875rem)] mt-3 tabular relative leading-tight whitespace-nowrap" style={{ color: hide ? "var(--fp-text3)" : color }}>
         {value} {!hide && <span className="text-[12px] font-body font-bold" style={{ color: "var(--fp-text3)" }}>{suffix}</span>}
       </p>
-      <div className="mt-2.5 relative">{foot}</div>
+      <div className="mt-2.5 relative flex items-center gap-3">
+        <div className="min-w-0 flex-1">{foot}</div>
+        {ring !== undefined && <GlassRing pct={ring} />}
+      </div>
     </div>
   );
 }
@@ -535,7 +557,7 @@ function GlassRing({ pct }: { pct: number }) {
   const R = 30;
   const C = 2 * Math.PI * R;
   return (
-    <div className="absolute top-4 end-4 z-10 grid place-items-center" title={`نرخ پس‌انداز: ٪${faNum(clamped)}`}>
+    <div className="relative grid shrink-0 place-items-center" title={`نرخ پس‌انداز: ٪${faNum(clamped)}`}>
       <svg width="76" height="76" viewBox="0 0 76 76" className="-rotate-90">
         <circle cx="38" cy="38" r={R} fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.12)" strokeWidth="7" />
         <circle cx="38" cy="38" r={R} fill="none" stroke="var(--fp-accent)" strokeWidth="7" strokeLinecap="round"
