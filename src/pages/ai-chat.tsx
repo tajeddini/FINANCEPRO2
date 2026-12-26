@@ -123,7 +123,7 @@ export default function AiChatPage({ onOpenSettings }: { onOpenSettings: () => v
   };
 
   const startNewChat = () => {
-    saveHistory([]);
+    saveHistory(historyRef.current.filter((message) => message.mode !== mode));
     setError("");
     setFailedPrompt("");
     setDraft("");
@@ -135,7 +135,7 @@ export default function AiChatPage({ onOpenSettings }: { onOpenSettings: () => v
         <h1 className="font-display text-3xl md:text-4xl flex items-center gap-3">
           <Sparkles className="w-8 h-8" style={{ color: "var(--fp-accent)" }} /> چت هوش مصنوعی
         </h1>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={startNewChat}>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={startNewChat} disabled={loading}>
           <Plus className="w-4 h-4" /> گفتگوی جدید
         </button>
       </div>
@@ -194,13 +194,15 @@ export default function AiChatPage({ onOpenSettings }: { onOpenSettings: () => v
                     {mode === "app" ? "یکی از پیشنهادها را انتخاب کنید یا پرسش خودتان را بنویسید." : "هر موضوعی را بپرسید؛ اطلاعات برنامه در این حالت فرستاده نمی‌شود."}
                   </p>
                 </div>
-                <div className="flex max-w-3xl flex-wrap justify-center gap-2">
-                  {STARTERS.map((starter) => (
-                    <button key={starter} type="button" onClick={() => void sendMessage(starter)} disabled={loading} className="rounded-xl border px-3 py-2 text-[11px] font-bold transition-colors hover:border-[var(--fp-accent)]" style={{ borderColor: "var(--fp-border)", color: "var(--fp-text2)", background: "var(--fp-bg2)" }}>
-                      {starter}
-                    </button>
-                  ))}
-                </div>
+                {mode === "app" && (
+                  <div className="flex max-w-3xl flex-wrap justify-center gap-2">
+                    {STARTERS.map((starter) => (
+                      <button key={starter} type="button" onClick={() => void sendMessage(starter)} disabled={loading} className="rounded-xl border px-3 py-2 text-[11px] font-bold transition-colors hover:border-[var(--fp-accent)]" style={{ borderColor: "var(--fp-border)", color: "var(--fp-text2)", background: "var(--fp-bg2)" }}>
+                        {starter}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="grid gap-4">
@@ -212,7 +214,7 @@ export default function AiChatPage({ onOpenSettings }: { onOpenSettings: () => v
                         : { border: "1px solid var(--fp-border)", background: "var(--fp-bg2)", color: "var(--fp-text)" }}>
                       {message.role === "assistant"
                         ? <SimpleMarkdown text={message.content} />
-                        : <p className="whitespace-pre-wrap">{message.content}</p>}
+                        : <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.content}</p>}
                     </div>
                   </div>
                 ))}

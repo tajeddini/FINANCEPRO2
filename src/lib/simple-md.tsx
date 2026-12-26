@@ -2,7 +2,8 @@ import { Fragment, type ReactNode } from "react";
 
 type MarkdownBlock =
   | { type: "paragraph"; lines: string[] }
-  | { type: "list"; lines: string[] };
+  | { type: "list"; lines: string[] }
+  | { type: "heading"; text: string };
 
 function renderInline(text: string): ReactNode[] {
   const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
@@ -30,6 +31,13 @@ export function SimpleMarkdown({ text, className }: { text: string; className?: 
       current = null;
       continue;
     }
+    const heading = line.match(/^\s*#{1,6}\s+(.+)$/);
+    if (heading) {
+      if (current) blocks.push(current);
+      current = null;
+      blocks.push({ type: "heading", text: heading[1] });
+      continue;
+    }
     const bullet = line.match(/^\s*[-*]\s+(.+)$/);
     if (bullet) {
       if (current?.type !== "list") {
@@ -48,12 +56,14 @@ export function SimpleMarkdown({ text, className }: { text: string; className?: 
   if (current) blocks.push(current);
 
   return (
-    <div className={className}>
+    <div className={["break-words [overflow-wrap:anywhere]", className].filter(Boolean).join(" ")}>
       {blocks.map((block, index) => block.type === "list"
         ? <ul key={index} className="list-disc ps-5 my-2 grid gap-1">
             {block.lines.map((line, lineIndex) => <li key={lineIndex}>{renderInline(line)}</li>)}
           </ul>
-        : <p key={index} className={index > 0 ? "mt-2" : undefined}>
+        : block.type === "heading"
+          ? <p key={index} className="font-black text-[1.03em] mt-2 first:mt-0">{renderInline(block.text)}</p>
+          : <p key={index} className={index > 0 ? "mt-2" : undefined}>
             {block.lines.map((line, lineIndex) => <Fragment key={lineIndex}>{lineIndex > 0 && <br />}{renderInline(line)}</Fragment>)}
           </p>)}
     </div>
