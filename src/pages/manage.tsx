@@ -35,7 +35,7 @@ export default function ManagePage({ orphanReassignRequest = 0 }: { orphanReassi
     <div className="grid gap-5 min-w-0 w-full">
       <div className="flex flex-wrap items-center justify-between gap-3 rise-in">
         <h1 className="font-display text-3xl md:text-4xl">مدیریت</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button className="btn btn-ghost btn-sm" onClick={() => setConfirmSample(true)}>
             <Upload className="w-4 h-4" /> دادهٔ نمونه
           </button>

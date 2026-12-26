@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { getReferences, trashInDraft, useStore } from "../../lib/data";
-import { faNum, uid } from "../../lib/utils";
+import { uid } from "../../lib/utils";
 import { CatGlyph, CATEGORY_ICONS, CATEGORY_ICON_LABELS, DeleteBtn, EditBtn, Field, Modal, TInput, TSelect, useToast } from "../../ui";
 import { referenceSummary } from "./reference-summary";
 
@@ -11,6 +11,15 @@ export default function CategoriesTab() {
   const [form, setForm] = useState<{ id?: string; name: string; type: "income" | "expense"; color: string; icon: string } | null>(null);
   const [deleteCategory, setDeleteCategory] = useState<{ id: string; label: string } | null>(null);
   const [targetCategoryId, setTargetCategoryId] = useState("");
+  const moveCategory = (id: string, delta: -1 | 1) => {
+    mutate((d) => {
+      const idx = d.categories.findIndex((item) => item.id === id);
+      const nextIdx = idx + delta;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= d.categories.length) return;
+      const [moved] = d.categories.splice(idx, 1);
+      d.categories.splice(nextIdx, 0, moved);
+    }, "ترتیب دسته‌ها تغییر کرد");
+  };
   const openDelete = (id: string, label: string) => {
     const category = state.categories.find((item) => item.id === id);
     if (state.categories.filter((item) => item.type === category?.type).length <= 1) {
@@ -67,19 +76,28 @@ export default function CategoriesTab() {
   const formHasReferences = form?.id
     ? Object.values(getReferences(state, "categories", form.id)).some((count) => count > 0)
     : false;
+  const editedCategory = form?.id ? state.categories.find((item) => item.id === form.id) : undefined;
+  const isLastOfType = !!editedCategory &&
+    state.categories.filter((item) => item.type === editedCategory.type).length <= 1;
   return (
     <div className="grid gap-3">
       <div className="flex justify-end">
         <button className="btn btn-gold btn-sm" onClick={() => setForm({ name: "", type: "expense", color: "#e8b04b", icon: "wallet" })}><Plus className="w-4 h-4" strokeWidth={3} /> دسته جدید</button>
       </div>
-      {state.categories.map((c) => (
+      {state.categories.map((c, index) => (
         <div key={c.id} className="card p-4 flex flex-wrap items-center gap-x-3 gap-y-2 rise-in">
           <CatGlyph icon={c.icon} color={c.color} className="w-10 h-10 rounded-xl shrink-0" iconClass="w-5 h-5" />
           <div className="flex-1 min-w-0 basis-40">
             <p className="text-[13px] font-black truncate">{c.name}</p>
             <p className="text-[10.5px] font-bold" style={{ color: c.type === "income" ? "var(--fp-mint)" : "var(--fp-coral)" }}>{c.type === "income" ? "درآمد" : "هزینه"}</p>
           </div>
-          <span className="flex gap-1.5 shrink-0">
+          <span className="flex items-center gap-1 shrink-0">
+            <button type="button" className="icon-btn !w-8 !h-8 disabled:opacity-35" title="انتقال به بالا" aria-label="انتقال به بالا" disabled={index === 0} onClick={() => moveCategory(c.id, -1)}>
+              <ChevronUp className="w-4 h-4" />
+            </button>
+            <button type="button" className="icon-btn !w-8 !h-8 disabled:opacity-35" title="انتقال به پایین" aria-label="انتقال به پایین" disabled={index === state.categories.length - 1} onClick={() => moveCategory(c.id, 1)}>
+              <ChevronDown className="w-4 h-4" />
+            </button>
             <EditBtn onClick={() => setForm({ id: c.id, name: c.name, type: c.type, color: c.color, icon: c.icon ?? "wallet" })} />
             <DeleteBtn onClick={() => openDelete(c.id, c.name)} />
           </span>
@@ -92,7 +110,7 @@ export default function CategoriesTab() {
             <Field label="نوع">
               <TSelect
                 value={form.type}
-                disabled={formHasReferences}
+                disabled={formHasReferences || isLastOfType}
                 onChange={(e) => setForm({ ...form, type: e.target.value as "income" | "expense" })}
               >
                 <option value="expense">هزینه</option>
@@ -101,6 +119,11 @@ export default function CategoriesTab() {
               {formHasReferences && (
                 <span className="text-[10.5px] font-bold" style={{ color: "var(--fp-text3)" }}>
                   نوع دسته‌ای که تراکنش یا بودجهٔ متصل دارد قابل تغییر نیست.
+                </span>
+              )}
+              {isLastOfType && (
+                <span className="text-[10.5px] font-bold" style={{ color: "var(--fp-text3)" }}>
+                  نوع آخرین دستهٔ این گروه قابل تغییر نیست؛ ابتدا دستهٔ دیگری از همین نوع بسازید.
                 </span>
               )}
             </Field>
@@ -116,7 +139,7 @@ export default function CategoriesTab() {
               </div>
             </Field>
             <Field label="رنگ">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {["#e8b04b", "#57d9a3", "#5ec8de", "#ff7a6b", "#f28fc0", "#8f7ae8", "#c0e85e"].map((c) => (
                   <button key={c} onClick={() => setForm({ ...form, color: c })} className="w-8 h-8 rounded-full cursor-pointer transition-transform hover:scale-110"
                     style={{ background: c, outline: form.color === c ? "2.5px solid var(--fp-text)" : "none", outlineOffset: 2 }} />
@@ -130,11 +153,15 @@ export default function CategoriesTab() {
                 if (form.id) {
                   mutate((d) => {
                     const c = d.categories.find((x) => x.id === form.id);
-                    if (c) Object.assign(c, {
-                      name: form.name.trim(),
-                      type: Object.values(getReferences(d, "categories", form.id!)).some((count) => count > 0) ? c.type : form.type,
-                      color: form.color, icon: form.icon,
-                    });
+                    if (c) {
+                      const hasReferences = Object.values(getReferences(d, "categories", form.id!)).some((count) => count > 0);
+                      const isLastOfType = d.categories.filter((item) => item.type === c.type).length <= 1;
+                      Object.assign(c, {
+                        name: form.name.trim(),
+                        type: hasReferences || isLastOfType ? c.type : form.type,
+                        color: form.color, icon: form.icon,
+                      });
+                    }
                   }, `دستهٔ «${form.name.trim()}» ویرایش شد`);
                 } else {
                   mutate((d) => {

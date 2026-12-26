@@ -16,6 +16,7 @@ export default function AccountsTab({ orphanReassignRequest }: { orphanReassignR
   const [reassignment, setReassignment] = useState<ReassignmentDialog | null>(null);
   const [targetId, setTargetId] = useState("");
   const lastOrphanRequestRef = useRef(0);
+  const fmtSignedMoney = (n: number) => `${n < 0 ? "−" : ""}${faMoney(n)}`;
 
   useEffect(() => {
     if (!orphanReassignRequest || lastOrphanRequestRef.current === orphanReassignRequest) return;
@@ -114,7 +115,7 @@ export default function AccountsTab({ orphanReassignRequest }: { orphanReassignR
           }}>انتقال به حساب موجود</button>
         </div>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <button className="btn btn-ghost btn-sm" disabled={state.accounts.length < 2} onClick={() => setTransferForm({
           from: state.accounts[0]?.id ?? "", to: state.accounts[1]?.id ?? "", amount: "", date: todayISO(), note: "",
         })}>انتقال بین حساب‌ها</button>
@@ -125,9 +126,9 @@ export default function AccountsTab({ orphanReassignRequest }: { orphanReassignR
           <CatGlyph icon="wallet" color={a.color} className="w-10 h-10 rounded-xl shrink-0" iconClass="w-5 h-5" />
           <div className="flex-1 min-w-0 basis-40">
             <p className="text-[13px] font-black truncate">{a.name}</p>
-            <p className="text-[10.5px] font-bold truncate" style={{ color: "var(--fp-text3)" }}>{a.type} · موجودی اولیه {faMoney(a.initial)}</p>
+            <p className="text-[10.5px] font-bold truncate" style={{ color: "var(--fp-text3)" }}>{a.type} · موجودی اولیه {fmtSignedMoney(a.initial)}</p>
           </div>
-          <p className="text-[13px] font-black tabular shrink-0 whitespace-nowrap" style={{ color: a.balance < 0 ? "var(--fp-coral)" : "var(--fp-mint)" }}>{faMoney(a.balance)}</p>
+          <p className="text-[13px] font-black tabular shrink-0 whitespace-nowrap" style={{ color: a.balance < 0 ? "var(--fp-coral)" : "var(--fp-mint)" }}>{fmtSignedMoney(a.balance)}</p>
           <span className="flex gap-1.5 shrink-0">
             <EditBtn onClick={() => setForm({ id: a.id, name: a.name, type: a.type, initial: String(a.initial), color: a.color, smsIdentifier: a.smsIdentifier ?? "" })} />
             <DeleteBtn onClick={() => openDelete(a.id, a.name)} />
@@ -275,7 +276,7 @@ export default function AccountsTab({ orphanReassignRequest }: { orphanReassignR
             </Field>
           ) : (
             <p role="alert" className="text-[12px] font-bold leading-6" style={{ color: "var(--fp-coral)" }}>
-              "برای انتقال، ابتدا یک حساب دیگر بسازید."
+              برای انتقال، ابتدا یک حساب دیگر بسازید.
             </p>
           )}
           <div className="flex justify-end gap-2 mt-1">
