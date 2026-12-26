@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 import { toGregorian, toJalaali } from "jalaali-js";
 import { ReadSMS } from "capacitor-sms-reader";
+import { parse as parseBankSmsIr } from "./vendor/bank-sms-ir/src/index.js";
 import { jalaliMonthLen, todayISO, toEnDigits, uid } from "./utils";
 
 export type SmsTransactionType = "income" | "expense";
@@ -21,7 +22,7 @@ export interface SmsParse {
   date: Date;
   dateISO?: string;
   balance?: number;
-  source: "resalat" | "melli";
+  source: "resalat" | "melli" | "bank-sms-ir";
   note?: string;
   confidence: "high" | "medium" | "low";
   cardTail?: string;
@@ -210,7 +211,42 @@ const parseBankMelli = (text: string, accountIdentifier: string, receivedAt?: nu
   };
 };
 
-export function parseBankSMS(raw: string, receivedAt?: number): SmsParse | null {
+function parseWithBankSmsIr(raw: string, receivedAt?: number, sender?: string): SmsParse | null {
+  const tx = parseBankSmsIr(raw, sender ? { sender } : undefined);
+  if (
+    !tx || tx.kind !== "transaction" ||
+    (tx.direction !== "in" && tx.direction !== "out") ||
+    typeof tx.amount !== "number" || tx.amount <= 0
+  ) return null;
+  if (sender?.trim() && tx.senderVerified !== true) return null;
+
+  const fallbackDate = new Date(receivedAt ?? Date.now());
+  const date = tx.date?.gregorian
+    ? new Date(`${tx.date.gregorian}T12:00:00Z`)
+    : fallbackDate;
+  const balanceToman = typeof tx.balance === "number" ? Math.round(tx.balance / 10) : undefined;
+  return {
+    id: "",
+    raw,
+    bankLabel: tx.bankName || tx.bank || "بانک",
+    accountIdentifier: tx.account?.last4 || tx.account?.number || tx.bank || "",
+    type: tx.direction === "in" ? "income" : "expense",
+    amount: tx.amount,
+    amountToman: Math.round(tx.amount / 10),
+    date,
+    dateISO: tx.date?.gregorian || localDateISO(fallbackDate),
+    balance: typeof tx.balance === "number" ? tx.balance : undefined,
+    source: "bank-sms-ir",
+    confidence: tx.senderVerified ? "high" : "medium",
+    unit: tx.unit === "rial" ? "rial" : tx.unit === "toman" ? "toman" : "unknown",
+    balanceToman,
+    cardTail: tx.account?.kind === "card" ? tx.account.last4 ?? undefined : undefined,
+    accountNo: tx.account?.kind === "account" ? tx.account.number ?? tx.account.last4 ?? undefined : undefined,
+    merchant: tx.merchant ?? undefined,
+  };
+}
+
+export function parseBankSMS(raw: string, receivedAt?: number, sender?: string): SmsParse | null {
   if (!raw || !raw.trim()) return null;
   const text = normalizeSmsText(raw);
   if (!text) return null;
@@ -227,14 +263,11 @@ export function parseBankSMS(raw: string, receivedAt?: number): SmsParse | null 
   if (melliIdentifier) return parseBankMelli(text, melliIdentifier, receivedAt);
 
   const accountMatch = SMS_ACCOUNT_MAP.find((entry) => findIdentifier(text, [entry]));
-  if (!accountMatch) {
-    if (/(بانک|BANK|حساب)/i.test(text)) {
-      console.warn("[sms] unmatched bank-like message", { text: text.slice(0, 220) });
-    }
-    return null;
+  const parsed = parseWithBankSmsIr(raw, receivedAt, sender);
+  if (!parsed && !accountMatch && /(بانک|BANK|حساب)/i.test(text)) {
+    console.warn("[sms] unmatched bank-like message", { text: text.slice(0, 220) });
   }
-
-  return null;
+  return parsed;
 }
 
 export function getBankAccountLabelFromMessage(raw: string): string | undefined {
@@ -349,9 +382,9 @@ export function removeIgnoredSms(id: string): boolean {
   return true;
 }
 
-export function enqueuePendingSms(raw: string, timestamp = Date.now(), scanFromDate = todayISO()): PendingSmsTransaction | null {
+export function enqueuePendingSms(raw: string, timestamp = Date.now(), scanFromDate = todayISO(), sender?: string): PendingSmsTransaction | null {
   if (localDateISO(new Date(timestamp)) < scanFromDate) return null;
-  const parsed = parseBankSMS(raw, timestamp);
+  const parsed = parseBankSMS(raw, timestamp, sender);
   if (!parsed) return null;
 
   const pending: PendingSmsTransaction = {
@@ -395,7 +428,8 @@ export async function scanInboxForBankMessages(scanFromDate = todayISO()): Promi
     if (!body) continue;
     if (localDateISO(new Date(messageDate)) < scanFromDate) continue;
 
-    const parsed = parseBankSMS(body, messageDate);
+    const sender = typeof message?.address === "string" ? message.address : undefined;
+    const parsed = parseBankSMS(body, messageDate, sender);
     if (!parsed) continue;
 
     const normalizedBody = normalizeSmsText(body);
@@ -462,7 +496,8 @@ export function startNativeSmsListener(scanFromDate = todayISO()): () => void {
   let remove: (() => void) | null = null;
   ReadSMS.addListener("smsReceived", ({ value }) => {
     if (!value?.body) return;
-    enqueuePendingSms(value.body, Number(value.date ?? Date.now()), scanFromDate);
+    const sender = typeof value?.address === "string" ? value.address : undefined;
+    enqueuePendingSms(value.body, Number(value.date ?? Date.now()), scanFromDate, sender);
   }).then((handler) => {
     remove = () => handler.remove();
   }).catch(() => {

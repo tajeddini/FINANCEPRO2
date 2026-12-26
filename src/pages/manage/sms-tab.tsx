@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bell, CheckCircle2, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import { useStore, type QuickTemplate } from "../../lib/data";
-import { faDate, faMoney, faNum, inRange, todayISO, uid } from "../../lib/utils";
+import { addDaysISO, faDate, faMoney, faNum, inRange, todayISO, uid } from "../../lib/utils";
 import { checkSmsPermissions, loadPendingSms, markSmsIgnored, markSmsUsed, matchAccountByBankName, matchAccountByCard, openSmsAppSettings, removeIgnoredSms, removeUsedSms, restoreIgnoredSms, scanInboxForBankMessages, type PendingSmsTransaction } from "../../lib/sms";
 import { Field, JalaliPicker, Modal, PeriodFilter, usePeriod, useToast } from "../../ui";
 import TxModal from "../tx-modal";
@@ -14,7 +14,7 @@ export default function SmsTab() {
   const [smsToReview, setSmsToReview] = useState<PendingSmsTransaction | null>(null);
   const [smsTemplate, setSmsTemplate] = useState<QuickTemplate | null>(null);
   const [smsTemplatePick, setSmsTemplatePick] = useState<PendingSmsTransaction | null>(null);
-  const scanFromDate = state.prefs.smsScanFromDate ?? todayISO();
+  const scanFromDate = state.prefs.smsScanFromDate ?? addDaysISO(todayISO(), -30);
 
   useEffect(() => {
     const syncSms = () => setSmsItems(loadPendingSms());
