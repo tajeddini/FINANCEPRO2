@@ -17,6 +17,8 @@ import { requestNotificationPermission, rescheduleReminders } from "../lib/remin
 import { checkSmsPermissions, openSmsAppSettings, requestSmsPermissions } from "../lib/sms";
 import { dl } from "./shared";
 
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
 export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
   user: User; onLogout: () => void; onDelete: () => Promise<void>; onLock: () => void;
 }) {
@@ -236,6 +238,7 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
   const importBackup = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => applyBackupText(String(reader.result));
+    reader.onerror = () => toast("err", "خواندن فایل پشتیبان ناموفق بود.");
     reader.readAsText(file);
   };
 
@@ -249,7 +252,7 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
   const isNative = isNativePlat();
   const activeTrash = state.trash
     .filter((entry) => entry.until > Date.now())
-    .sort((a, b) => (b.deletedAt ?? b.until - 30000) - (a.deletedAt ?? a.until - 30000));
+    .sort((a, b) => (b.deletedAt ?? b.until - THIRTY_DAYS_MS) - (a.deletedAt ?? a.until - THIRTY_DAYS_MS));
   const trashPageSize = 25;
   const trashPageCount = Math.ceil(activeTrash.length / trashPageSize);
   const currentTrashPage = Math.min(trashPage, Math.max(0, trashPageCount - 1));
@@ -269,14 +272,6 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
       setDeletingAccount(false);
     }
   };
-  const [smsPermissionState, setSmsPermissionState] = useState<"granted" | "denied" | "permanently_denied" | "unknown">("unknown");
-
-  const refreshSmsPermissionState = async () => {
-    if (!isNative) return setSmsPermissionState("unknown");
-    const granted = await checkSmsPermissions();
-    setSmsPermissionState(granted ? "granted" : "denied");
-  };
-
   const toggleNativeReminders = async () => {
     const turningOn = !p.nativeReminders;
     if (turningOn) {
@@ -297,10 +292,9 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
       const granted = await requestSmsPermissions();
       if (!granted) {
         const status = await checkSmsPermissions();
-        if (status) {
+        if (!status) {
           toast("warn", "دسترسی پیامک‌ها به‌صورت دائمی رد شده است — از تنظیمات اندروید اجازه بدهید.");
           await openSmsAppSettings();
-          await refreshSmsPermissionState();
           return;
         }
         toast("warn", "اجازهٔ دسترسی به پیامک‌ها داده نشد — برای ثبت خودکار تراکنش‌ها باید اجازه بدهید.");
@@ -311,7 +305,6 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
       d.prefs.smsAutoImport = turningOn;
       d.prefs.smsPermissionGranted = turningOn;
     }, turningOn ? "خواندن پیامک‌های بانکی فعال شد" : "خواندن پیامک‌های بانکی غیرفعال شد");
-    await refreshSmsPermissionState();
     toast("ok", turningOn
       ? "برای ثبت خودکار تراکنش‌ها از پیامک بانک، دسترسی فعال شد."
       : "دسترسی پیامک‌های بانکی خاموش شد.");
@@ -356,7 +349,7 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
           <Field label="پین ورود (۴ تا ۶ رقم)" hint="وقتی فعال باشد، هر بار ورود پین می‌خواهد.">
             <div className="flex gap-2">
               <TInput dir="ltr" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/[^\d۰-۹٠-٩]/g, "").slice(0, 6))} placeholder="••••" />
-              <button className="btn btn-ghost btn-sm" onClick={async () => {
+              <button className="btn btn-ghost btn-sm shrink-0" onClick={async () => {
                 const en = toEnDigits(pin);
                 if (en && en.length < 4) return toast("warn", "پین باید ۴ تا ۶ رقم باشد.");
                 const hashedPin = en ? await hashPin(en) : undefined;
@@ -443,7 +436,7 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
           <Field label="کلید API">
             <div className="flex gap-2">
               <TInput dir="ltr" type={showAiKey ? "text" : "password"} value={aiApiKey} onChange={(e) => setAiApiKey(e.target.value)} placeholder="کلید API" autoComplete="new-password" className="flex-1 min-w-0" />
-              <button type="button" className="btn btn-ghost" onClick={() => setShowAiKey((visible) => !visible)} title={showAiKey ? "پنهان‌کردن کلید" : "نمایش کلید"} aria-label={showAiKey ? "پنهان‌کردن کلید" : "نمایش کلید"}>
+              <button type="button" className="btn btn-ghost shrink-0" onClick={() => setShowAiKey((visible) => !visible)} title={showAiKey ? "پنهان‌کردن کلید" : "نمایش کلید"} aria-label={showAiKey ? "پنهان‌کردن کلید" : "نمایش کلید"}>
                 {showAiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
@@ -535,7 +528,7 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
           <>
             <div className="grid gap-2 mt-4">
               {visibleTrash.map((entry) => {
-                const deletedAt = entry.deletedAt ?? entry.until - 30000;
+                const deletedAt = entry.deletedAt ?? entry.until - THIRTY_DAYS_MS;
                 return (
                   <div key={entry.key} className="flex flex-wrap items-center gap-3 rounded-xl border p-3"
                     style={{ borderColor: "var(--fp-border)", background: "var(--fp-bg)" }}>
@@ -572,13 +565,13 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
 
       <div className="card p-5 rise-in" style={{ ["--d" as string]: "200ms" }}>
         <h3 className="text-[14px] font-black flex items-center gap-2"><Shield className="w-4.5 h-4.5" style={{ color: "var(--fp-accent)" }} /> حساب کاربری</h3>
-        <div className="flex items-center gap-3 mt-4">
-          <span className="w-12 h-12 rounded-xl grid place-items-center font-display text-xl" style={{ background: "color-mix(in srgb, var(--fp-mint) 15%, transparent)", color: "var(--fp-mint)" }}>{user.name.slice(0, 1)}</span>
+        <div className="flex flex-wrap items-center gap-3 mt-4">
+          <span className="w-12 h-12 rounded-xl grid place-items-center font-display text-xl shrink-0" style={{ background: "color-mix(in srgb, var(--fp-mint) 15%, transparent)", color: "var(--fp-mint)" }}>{user.name.slice(0, 1)}</span>
           <div className="min-w-0 flex-1">
             <p className="text-[14px] font-black">{user.name} {user.guest && <span className="chip !cursor-default" style={{ color: "var(--fp-accent)" }}>مهمان</span>}</p>
             <p className="text-[11px] font-bold" style={{ color: "var(--fp-text3)" }} dir="ltr">{user.email || "حساب مهمان"}</p>
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={onLogout}>خروج</button>
+          <button className="btn btn-ghost btn-sm shrink-0" onClick={onLogout}>خروج</button>
         </div>
         {!user.guest && (
           <button className="btn btn-danger btn-sm mt-4" onClick={() => { void deleteAccountConfirmed(); }} disabled={deletingAccount}>
