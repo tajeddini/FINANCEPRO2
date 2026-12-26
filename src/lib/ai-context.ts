@@ -146,7 +146,7 @@ export function buildFullAppContext(state: AppState): string {
     category: categoriesById.get(item.categoryId) ?? "بدون دسته",
     account: accountsById.get(item.accountId) ?? "نامشخص",
     dayOfMonth: item.dayOfMonth,
-    ...(item.lastRun ? { lastRun: jalaliDate(item.lastRun) } : {}),
+    ...(item.lastRun ? { lastRun: item.lastRun } : {}),
   }));
 
   const upcomingAppointments = state.appointments
