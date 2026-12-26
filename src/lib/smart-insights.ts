@@ -1,4 +1,4 @@
-import type { AppState, Category, Tx } from "./data";
+import { isReportableTx, type AppState, type Category, type Tx } from "./data";
 import {
   addDaysISO, addJalaliMonths, inRange, isoToJalali, jalaliMonthLen, jalaliMonthRange,
   jalaliToday, MONTHS_FA, todayISO, toEnDigits,
@@ -9,6 +9,8 @@ export interface MonthEndForecast {
   dailyExpense: number;
   projectedExpense: number;
   recurringIncome: number;
+  recurringExpense: number;
+  upcomingInstallments: number;
   daysRemaining: number;
 }
 
@@ -19,7 +21,7 @@ export function forecastMonthEndBalance(state: AppState): MonthEndForecast {
   const monthLength = jalaliMonthLen(today.jy, today.jm);
   const daysRemaining = Math.max(0, monthLength - today.jd);
   const monthExpense = state.transactions
-    .filter((tx) => tx.type === "expense" && !tx.reimbursable && inRange(tx.date, monthRange))
+    .filter((tx) => tx.type === "expense" && isReportableTx(tx) && inRange(tx.date, monthRange))
     .reduce((sum, tx) => sum + tx.amount, 0);
   const dailyExpense = monthExpense / elapsedDays;
   const projectedExpense = dailyExpense * daysRemaining;
@@ -28,10 +30,28 @@ export function forecastMonthEndBalance(state: AppState): MonthEndForecast {
     .filter((item) => item.type === "income" && item.lastRun !== monthKey
       && Math.min(item.dayOfMonth, monthLength) > today.jd)
     .reduce((sum, item) => sum + item.amount, 0);
-  const balance = state.accounts.reduce((sum, account) => sum + account.balance, 0)
-    - projectedExpense + recurringIncome;
+  const recurringExpense = state.recurring
+    .filter((item) => item.type === "expense" && item.lastRun !== monthKey
+      && Math.min(item.dayOfMonth, monthLength) > today.jd)
+    .reduce((sum, item) => sum + item.amount, 0);
+  const todayDate = todayISO();
+  const upcomingInstallments = state.installments
+    .flatMap((installment) => installment.schedule)
+    .filter((month) => !month.paidAt && month.due >= todayDate && month.due <= monthRange.to)
+    .reduce((sum, month) => sum + month.amount, 0);
+  const currentTotalBalance = state.accounts.reduce((sum, account) => sum + account.balance, 0);
+  const balance = currentTotalBalance - projectedExpense + recurringIncome
+    - recurringExpense - upcomingInstallments;
 
-  return { balance, dailyExpense, projectedExpense, recurringIncome, daysRemaining };
+  return {
+    balance,
+    dailyExpense,
+    projectedExpense,
+    recurringIncome,
+    recurringExpense,
+    upcomingInstallments,
+    daysRemaining,
+  };
 }
 
 export interface CategoryMonthlyComparison {
@@ -56,7 +76,7 @@ export function getCategoryMonthlyComparison(
     .map((category) => {
       const sumForRange = (range: { from: string; to: string }) =>
         transactions
-          .filter((tx) => tx.type === "expense" && !tx.reimbursable
+          .filter((tx) => tx.type === "expense" && isReportableTx(tx)
             && tx.categoryId === category.id && inRange(tx.date, range))
           .reduce((sum, tx) => sum + tx.amount, 0);
       const current = sumForRange(currentRange);
@@ -98,7 +118,7 @@ export function detectRecurringExpenses(
   const categoriesById = new Map(categories.map((category) => [category.id, category]));
   const candidates: Tx[] = [];
   for (const tx of transactions) {
-    if (tx.type !== "expense" || tx.reimbursable) continue;
+    if (tx.type !== "expense" || !isReportableTx(tx)) continue;
     if (normalizeText(tx.note || tx.title)) candidates.push(tx);
   }
 
@@ -170,7 +190,7 @@ export function getTransactionWarnings(
 
   if (input.type === "expense") {
     const recentExpenses = transactions.filter((tx) =>
-      tx.type === "expense" && !tx.reimbursable && tx.categoryId === input.categoryId
+      tx.type === "expense" && isReportableTx(tx) && tx.categoryId === input.categoryId
       && daysBetween(tx.date, todayISO()) >= 0 && daysBetween(tx.date, todayISO()) <= 90);
     if (recentExpenses.length >= 3) {
       const average = recentExpenses.reduce((sum, tx) => sum + tx.amount, 0) / recentExpenses.length;
