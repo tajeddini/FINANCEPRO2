@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Bell, CheckCircle2, Trash2 } from "lucide-react";
+import { Bell, CheckCircle2, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import { useStore, type QuickTemplate } from "../../lib/data";
 import { faDate, faMoney, faNum, inRange, todayISO, uid } from "../../lib/utils";
-import { checkSmsPermissions, loadPendingSms, markSmsUsed, matchAccountByBankName, matchAccountByCard, openSmsAppSettings, removeUsedSms, scanInboxForBankMessages, type PendingSmsTransaction } from "../../lib/sms";
+import { checkSmsPermissions, loadPendingSms, markSmsIgnored, markSmsUsed, matchAccountByBankName, matchAccountByCard, openSmsAppSettings, removeIgnoredSms, removeUsedSms, restoreIgnoredSms, scanInboxForBankMessages, type PendingSmsTransaction } from "../../lib/sms";
 import { Field, JalaliPicker, Modal, PeriodFilter, usePeriod, useToast } from "../../ui";
 import TxModal from "../tx-modal";
 
@@ -35,12 +35,35 @@ export default function SmsTab() {
 
   const filteredSms = smsItems
     .filter((item) => inRange(item.parsed.dateISO ?? todayISO(), smsPeriod.range))
-    .sort((a, b) => b.createdAt - a.createdAt);
+    .sort((a, b) => {
+      const aPending = a.status === "pending";
+      const bPending = b.status === "pending";
+      if (aPending !== bPending) return aPending ? -1 : 1;
+      return aPending ? a.createdAt - b.createdAt : b.createdAt - a.createdAt;
+    });
 
   const deleteUsedSms = (id: string) => {
     if (!removeUsedSms(id)) return;
     setSmsItems(loadPendingSms());
     toast("ok", "پیامک ثبت‌شده حذف شد.");
+  };
+
+  const ignoreSms = (id: string) => {
+    markSmsIgnored(id);
+    setSmsItems(loadPendingSms());
+    toast("ok", "پیامک نادیده گرفته شد.");
+  };
+
+  const restoreSms = (id: string) => {
+    restoreIgnoredSms(id);
+    setSmsItems(loadPendingSms());
+    toast("ok", "پیامک به فهرست ثبت‌نشده‌ها برگشت.");
+  };
+
+  const deleteIgnoredSms = (id: string) => {
+    if (!removeIgnoredSms(id)) return;
+    setSmsItems(loadPendingSms());
+    toast("ok", "پیامک نادیده‌گرفته‌شده حذف شد.");
   };
 
   const chooseSmsTemplate = (item: PendingSmsTransaction, template: QuickTemplate) => {
@@ -84,36 +107,71 @@ export default function SmsTab() {
         {filteredSms.length === 0 && <p className="text-[12px] font-bold text-center py-5" style={{ color: "var(--fp-text3)" }}>پیامکی در این بازه پیدا نشد.</p>}
         {filteredSms.map((item) => {
           const used = item.status === "used";
+          const ignored = item.status === "ignored";
+          const pending = item.status === "pending";
           const account = matchAccountByCard(state.accounts, item.parsed.cardTail, item.parsed.accountNo ?? item.parsed.accountIdentifier)
             ?? matchAccountByBankName(state.accounts, item.raw, item.parsed.bankLabel);
           const balanceDifference = account && item.parsed.balanceToman !== undefined
             ? Math.abs(account.balance - item.parsed.balanceToman)
             : 0;
           return (
-            <div key={item.id} role={used ? undefined : "button"} tabIndex={used ? undefined : 0}
-              onClick={() => { if (!used) { setSmsTemplate(null); setSmsToReview(item); } }}
-              onKeyDown={(event) => { if (!used && (event.key === "Enter" || event.key === " ")) { setSmsTemplate(null); setSmsToReview(item); } }}
-              className={`flex flex-wrap sm:flex-nowrap items-center gap-3 min-w-0 rounded-xl border px-3.5 py-3 text-start transition-all ${used ? "opacity-60" : "cursor-pointer hover:-translate-y-0.5"}`}
-              style={{ borderColor: used ? "var(--fp-border)" : "var(--fp-accent)", background: "var(--fp-bg)" }}>
-              <span className="w-9 h-9 rounded-lg grid place-items-center shrink-0" style={{ background: used ? "color-mix(in srgb, var(--fp-mint) 14%, transparent)" : "var(--fp-bg3)", color: used ? "var(--fp-mint)" : "var(--fp-accent)" }}>
-                {used ? <CheckCircle2 className="w-4.5 h-4.5" /> : <Bell className="w-4.5 h-4.5" />}
+            <div key={item.id} role={pending ? "button" : undefined} tabIndex={pending ? 0 : undefined}
+              onClick={() => { if (pending) { setSmsTemplate(null); setSmsToReview(item); } }}
+              onKeyDown={(event) => { if (pending && (event.key === "Enter" || event.key === " ")) { setSmsTemplate(null); setSmsToReview(item); } }}
+              className={`flex flex-wrap sm:flex-nowrap items-center gap-3 min-w-0 rounded-xl border px-3.5 py-3 text-start transition-all ${pending ? "cursor-pointer hover:-translate-y-0.5" : "opacity-70"}`}
+              style={{ borderColor: pending ? "var(--fp-accent)" : "var(--fp-border)", background: "var(--fp-bg)" }}>
+              <span className="w-9 h-9 rounded-lg grid place-items-center shrink-0"
+                style={{
+                  background: used ? "color-mix(in srgb, var(--fp-mint) 14%, transparent)" : "var(--fp-bg3)",
+                  color: used ? "var(--fp-mint)" : ignored ? "var(--fp-text3)" : "var(--fp-accent)",
+                }}>
+                {used ? <CheckCircle2 className="w-4.5 h-4.5" /> : ignored ? <EyeOff className="w-4.5 h-4.5" /> : <Bell className="w-4.5 h-4.5" />}
               </span>
               <div className="min-w-0 basis-full sm:basis-auto flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                   <p className="min-w-0 text-[12.5px] font-black truncate">{item.parsed.bankLabel} · {item.parsed.accountIdentifier}</p>
                   <p className="min-w-0 max-w-full text-[12px] font-black tabular whitespace-normal sm:whitespace-nowrap break-words" style={{ color: item.parsed.type === "income" ? "var(--fp-mint)" : "var(--fp-coral)" }}>{item.parsed.type === "income" ? "+" : "−"}{faMoney(item.parsed.amountToman)} تومان</p>
                 </div>
-                <p className="text-[10.5px] font-bold mt-1" style={{ color: "var(--fp-text3)" }}>{item.parsed.dateISO ? faDate(item.parsed.dateISO) : "بدون تاریخ"} · {used ? "ثبت شد" : "ثبت نشده"}</p>
-                {!used && account && item.parsed.balanceToman !== undefined && balanceDifference > 10 && (
+                <p className="text-[10.5px] font-bold mt-1 flex flex-wrap items-center gap-1.5" style={{ color: "var(--fp-text3)" }}>
+                  {item.parsed.dateISO ? faDate(item.parsed.dateISO) : "بدون تاریخ"} ·
+                  {pending && <span>ثبت نشده</span>}
+                  {used && <span>ثبت شد</span>}
+                  {ignored && <span className="chip !py-0.5 !px-1.5 !text-[9px]">نادیده‌گرفته‌شده</span>}
+                </p>
+                {pending && account && item.parsed.balanceToman !== undefined && balanceDifference > 10 && (
                   <p className="text-[10px] font-black mt-1" style={{ color: "var(--fp-coral)" }}>
                     اختلاف با ماندهٔ پیامک: {faMoney(balanceDifference)} تومان
                   </p>
                 )}
               </div>
-              {used && <button className="icon-btn !w-8 !h-8" title="حذف پیامک ثبت‌شده" onClick={(event) => { event.stopPropagation(); deleteUsedSms(item.id); }}><Trash2 className="w-3.5 h-3.5" /></button>}
-              {!used && <button className="btn btn-mint btn-sm shrink-0"
-                onClick={(event) => { event.stopPropagation(); setSmsTemplatePick(item); }}
-                onKeyDown={(event) => event.stopPropagation()}>پرکاربرد</button>}
+              {pending && (
+                <>
+                  <button type="button" className="btn btn-ghost btn-sm shrink-0"
+                    onClick={(event) => { event.stopPropagation(); ignoreSms(item.id); }}
+                    onKeyDown={(event) => event.stopPropagation()}>
+                    <EyeOff className="w-3.5 h-3.5" /> نادیده گرفتن
+                  </button>
+                  <button type="button" className="btn btn-mint btn-sm shrink-0"
+                    onClick={(event) => { event.stopPropagation(); setSmsTemplatePick(item); }}
+                    onKeyDown={(event) => event.stopPropagation()}>پرکاربرد</button>
+                </>
+              )}
+              {ignored && (
+                <>
+                  <button type="button" className="btn btn-ghost btn-sm shrink-0"
+                    onClick={(event) => { event.stopPropagation(); restoreSms(item.id); }}
+                    onKeyDown={(event) => event.stopPropagation()}>
+                    <RotateCcw className="w-3.5 h-3.5" /> بازگردانی
+                  </button>
+                  <button type="button" className="icon-btn !w-8 !h-8"
+                    aria-label="حذف پیامک نادیده‌گرفته‌شده" title="حذف پیامک نادیده‌گرفته‌شده"
+                    onClick={(event) => { event.stopPropagation(); deleteIgnoredSms(item.id); }}
+                    onKeyDown={(event) => event.stopPropagation()}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+              {used && <button type="button" className="icon-btn !w-8 !h-8" title="حذف پیامک ثبت‌شده" onClick={(event) => { event.stopPropagation(); deleteUsedSms(item.id); }}><Trash2 className="w-3.5 h-3.5" /></button>}
             </div>
           );
         })}

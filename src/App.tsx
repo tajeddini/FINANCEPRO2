@@ -644,9 +644,9 @@ function Shell({ user, onLogout, onDelete }: { user: User; onLogout: () => void;
               .filter((item) => item.status === "pending")
               .map((item) => [item.id, item]),
           );
-          const latestPending = [...pendingById.values()]
-            .sort((a, b) => b.createdAt - a.createdAt)[0];
-          if (latestPending) setSmsReview(latestPending);
+          const oldestPending = [...pendingById.values()]
+            .sort((a, b) => a.createdAt - b.createdAt)[0];
+          if (oldestPending) setSmsReview(oldestPending);
           else toastRef.current("warn", "پیامک بانکی ثبت‌نشده‌ای پیدا نشد.");
         } else if (url.searchParams.get("page") === "daily") {
           setQuickAdd(false);

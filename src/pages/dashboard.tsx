@@ -1,7 +1,7 @@
 /* ---------- صفحهٔ داشبورد ---------- */
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowDownRight, ArrowUpLeft, Bot, CheckCircle2, Coins, Download, Landmark, Lightbulb, MessageSquare, Plus, Receipt, RefreshCw, Scan, Sparkles, Wallet,
+  ArrowDownRight, ArrowUpLeft, Bot, Coins, Download, Landmark, Lightbulb, MessageSquare, Plus, Receipt, RefreshCw, Scan, Sparkles, Wallet, X,
 } from "lucide-react";
 import { catById, getTags, isReportableTx, sumTx, useStore, type QuickTemplate } from "../lib/data";
 import {
@@ -13,7 +13,7 @@ import { readAccent } from "../lib/themes";
 import { Bar, CatGlyph, hiddenMoney, Modal } from "../ui";
 import { Sparkline } from "../widgets";
 import { EyeOff, EyeOn, Head } from "./shared";
-import { loadPendingSms, markSmsUsed, matchAccountByBankName, matchAccountByCard, scanInboxForBankMessages, checkSmsPermissions, openSmsAppSettings, type PendingSmsTransaction } from "../lib/sms";
+import { loadPendingSms, markSmsIgnored, markSmsUsed, matchAccountByBankName, matchAccountByCard, scanInboxForBankMessages, checkSmsPermissions, openSmsAppSettings, type PendingSmsTransaction } from "../lib/sms";
 import { useToast } from "../ui";
 import { hasAIConfig } from "../lib/ai";
 import { parseTransactionText, type TransactionDraft } from "../lib/ai-transaction";
@@ -62,7 +62,9 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
   const [hideAcc, setHideAcc] = useState(false);
   const [pendingSms, setPendingSms] = useState<PendingSmsTransaction[]>(() => loadPendingSms());
   const [smsTemplatePick, setSmsTemplatePick] = useState<PendingSmsTransaction | null>(null);
-  const recentSms = [...pendingSms].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5);
+  const recentSms = pendingSms
+    .filter((item) => item.status === "pending")
+    .sort((a, b) => a.createdAt - b.createdAt);
 
   useEffect(() => {
     const sync = () => setPendingSms(loadPendingSms());
@@ -291,31 +293,40 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
               </button>
             </div>
           </div>
-          <div className="grid gap-2">
+          <div className="max-h-[420px] overflow-y-auto pe-1">
+            <div className="grid gap-2">
             {recentSms.map((item) => (
               <div key={item.id}
-                className={`w-full flex items-center gap-2 text-start rounded-xl border px-3 py-2.5 transition-all ${item.status === "used" ? "opacity-60" : "hover:-translate-y-0.5"}`}
-                style={{ borderColor: item.status === "used" ? "var(--fp-border)" : "var(--fp-accent)", background: "var(--fp-bg)" }}>
-                <button disabled={item.status === "used"} onClick={() => onOpenSmsReview(item)}
+                className="w-full flex items-center gap-2 text-start rounded-xl border px-3 py-2.5 transition-all hover:-translate-y-0.5"
+                style={{ borderColor: "var(--fp-accent)", background: "var(--fp-bg)" }}>
+                <button onClick={() => onOpenSmsReview(item)}
                   className="min-w-0 flex-1 text-start cursor-pointer">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-[12px] font-black truncate flex items-center gap-1.5">
-                      {item.status === "used" && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--fp-mint)" }} />}
                       {item.parsed.bankLabel}
                     </span>
-                    <span className="text-[10px] font-bold whitespace-nowrap" style={{ color: item.status === "used" ? "var(--fp-mint)" : "var(--fp-text3)" }}>
-                      {item.status === "used" ? "ثبت شد · " : ""}{faMoney(item.parsed.amountToman)} تومان
+                    <span className="text-[10px] font-bold whitespace-nowrap" style={{ color: "var(--fp-text3)" }}>
+                      {faMoney(item.parsed.amountToman)} تومان
                     </span>
                   </div>
                   <p className="mt-1 text-[10.5px] font-bold line-clamp-2" style={{ color: "var(--fp-text3)" }}>{item.parsed.raw.slice(0, 90)}</p>
                 </button>
-                {item.status !== "used" && (
-                  <button className="btn btn-mint btn-sm shrink-0" onClick={(event) => { event.stopPropagation(); setSmsTemplatePick(item); }}>
-                    پرکاربرد
-                  </button>
-                )}
+                <button type="button" className="btn btn-mint btn-sm shrink-0" onClick={(event) => { event.stopPropagation(); setSmsTemplatePick(item); }}>
+                  پرکاربرد
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm !w-8 !h-8 !p-0 shrink-0"
+                  aria-label="نادیده گرفتن پیامک" title="نادیده گرفتن (ثبت نشود)"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    markSmsIgnored(item.id);
+                    setPendingSms(loadPendingSms());
+                    toast("ok", "پیامک نادیده گرفته شد و دوباره اضافه نمی‌شود.");
+                  }}>
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             ))}
+            </div>
           </div>
         </div>
       )}
