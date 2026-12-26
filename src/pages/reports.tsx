@@ -13,7 +13,7 @@ import { SimpleMarkdown } from "../lib/simple-md";
 
 function getExpenseBreakdown(s: AppState, txs: Tx[]): Map<string, number> {
   const byCategory = new Map<string, number>();
-  for (const tx of txs.filter((x) => x.type === "expense" && !x.reimbursable)) {
+  for (const tx of txs.filter((x) => x.type === "expense" && isReportableTx(x))) {
     const name = catById(s, tx.categoryId)?.name ?? "نامشخص";
     byCategory.set(name, (byCategory.get(name) ?? 0) + tx.amount);
   }
@@ -27,10 +27,9 @@ export function buildFinancialContext(s: AppState): string {
   const currentRange = jalaliMonthRange(current.jy, current.jm);
   const currentTransactions = s.transactions.filter((tx) => inRange(tx.date, currentRange));
   const reportableCurrentTransactions = currentTransactions.filter(isReportableTx);
-  const currentBreakdown = getExpenseBreakdown(s, currentTransactions);
   const periodSummary = (month: { jy: number; jm: number }) => {
     const range = jalaliMonthRange(month.jy, month.jm);
-    const txs = s.transactions.filter((tx) => inRange(tx.date, range) && !tx.reimbursable);
+    const txs = s.transactions.filter((tx) => inRange(tx.date, range) && isReportableTx(tx));
     const income = txs.filter((tx) => tx.type === "income").reduce((sum, tx) => sum + tx.amount, 0);
     const expense = txs.filter((tx) => tx.type === "expense").reduce((sum, tx) => sum + tx.amount, 0);
     const categories = [...getExpenseBreakdown(s, txs).entries()]
@@ -47,9 +46,18 @@ export function buildFinancialContext(s: AppState): string {
     };
   };
   const currentSummary = periodSummary(current);
+  const currentMonthExpenseByCategoryId = new Map<string, number>();
+  for (const tx of reportableCurrentTransactions) {
+    if (tx.type === "expense") {
+      currentMonthExpenseByCategoryId.set(
+        tx.categoryId,
+        (currentMonthExpenseByCategoryId.get(tx.categoryId) ?? 0) + tx.amount,
+      );
+    }
+  }
   const budgets = s.budgets.map((budget) => {
     const category = catById(s, budget.categoryId);
-    const spent = currentBreakdown.get(category?.name ?? "نامشخص") ?? 0;
+    const spent = currentMonthExpenseByCategoryId.get(budget.categoryId) ?? 0;
     return {
       category: category?.name ?? "نامشخص",
       limit: budget.limit,
@@ -117,7 +125,7 @@ export function buildFinancialContext(s: AppState): string {
 function buildSmartReport(s: AppState): string {
   const t = jalaliToday();
   const mr = jalaliMonthRange(t.jy, t.jm);
-  const txs = s.transactions.filter((x) => !x.reimbursable && inRange(x.date, mr));
+  const txs = s.transactions.filter((x) => isReportableTx(x) && inRange(x.date, mr));
   const income = txs.filter((x) => x.type === "income").reduce((a, x) => a + x.amount, 0);
   const expense = txs.filter((x) => x.type === "expense").reduce((a, x) => a + x.amount, 0);
   const total = s.accounts.reduce((a, x) => a + x.balance, 0);
@@ -130,7 +138,7 @@ function buildSmartReport(s: AppState): string {
   L.push(`- موجودی کل حساب‌ها: ${faMoney(total)}`);
   L.push(`- درآمد: ${faMoney(income)}`);
   L.push(`- هزینه: ${faMoney(expense)}`);
-  L.push(`- تراز (درآمد − هزینه): ${faMoney(income - expense)}`);
+  L.push(`- تراز (درآمد − هزینه): ${income - expense < 0 ? "−" : ""}${faMoney(income - expense)}`);
   L.push(`- نرخ پس‌انداز: ٪${faNum(income > 0 ? Math.round(((income - expense) / income) * 100) : 0)}`);
   L.push("");
   L.push("## ۲. تفکیک هزینه بر اساس دسته");
@@ -153,18 +161,27 @@ function buildSmartReport(s: AppState): string {
   if (byTag.size === 0 && untagged === 0) L.push("- داده‌ای نیست.");
   L.push("");
   L.push("## ۴. بودجه‌ها");
+  const currentMonthExpenseByCategoryId = new Map<string, number>();
+  for (const tx of txs) {
+    if (tx.type === "expense") {
+      currentMonthExpenseByCategoryId.set(
+        tx.categoryId,
+        (currentMonthExpenseByCategoryId.get(tx.categoryId) ?? 0) + tx.amount,
+      );
+    }
+  }
   if (s.budgets.length === 0) L.push("- بودجه‌ای تعریف نشده.");
   s.budgets.forEach((b) => {
-    const name = catById(s, b.categoryId)?.name ?? "?";
-    const spent = byCat.get(name) ?? 0;
+    const name = catById(s, b.categoryId)?.name ?? "نامشخص";
+    const spent = currentMonthExpenseByCategoryId.get(b.categoryId) ?? 0;
     L.push(`- ${name}: سقف ${faMoney(b.limit)} · خرج‌شده ${faMoney(spent)} · ${spent > b.limit ? "مازاد بر سقف!" : "باقی‌مانده " + faMoney(b.limit - spent)}`);
   });
   L.push("");
   L.push("## ۵. بدهی‌ها و طلب‌ها");
-  const obligations = s.debts.filter((d) => d.kind === "debt" || d.kind === "credit");
+  const obligations = s.debts.filter((d) => (d.kind === "debt" || d.kind === "credit") && d.amount - d.paid > 0);
   if (obligations.length === 0) L.push("- بدهی یا طلبی نیست.");
   obligations.forEach((d) => L.push(`- ${d.kind === "debt" ? "بدهی به" : "طلب از"} ${d.person}: ${faMoney(d.amount - d.paid)} باقی‌مانده`));
-  const custodyEntries = s.debts.filter((d) => d.kind === "custody");
+  const custodyEntries = s.debts.filter((d) => d.kind === "custody" && d.amount - d.paid > 0);
   if (custodyEntries.length > 0) {
     L.push("");
     L.push("## امانت‌های نزد شما (وجه متعلق به دیگران، نه بدهی شخصی)");
@@ -173,7 +190,7 @@ function buildSmartReport(s: AppState): string {
   L.push("");
   L.push("## ۶. اهداف پس‌انداز");
   if (s.savings_goals.length === 0) L.push("- هدفی نیست.");
-  s.savings_goals.forEach((g) => L.push(`- ${g.title}: ${faMoney(g.saved)} از ${faMoney(g.target)} (٪${faNum(Math.round((g.saved / g.target) * 100))})`));
+  s.savings_goals.forEach((g) => L.push(`- ${g.title}: ${faMoney(g.saved)} از ${faMoney(g.target)} (٪${faNum(g.target > 0 ? Math.round((g.saved / g.target) * 100) : 0)})`));
   L.push("");
   L.push("## ۷. درخواست از هوش مصنوعی");
   L.push("بر اساس این داده‌ها: ۱) وضعیت مالی را در ۳ جمله خلاصه کن، ۲) ۳ نقطهٔ قوت و ۳ نقطهٔ ضعف را بگو، ۳) ۵ راهکار عملی برای ماه بعد بده، ۴) یک بودجه‌بندی پیشنهادی ارائه کن. پاسخ را به فارسی و ساده بده.");
@@ -210,7 +227,7 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
   const comparison = useMemo(() => {
     const sumBy = (arr: AppState["transactions"]) => {
       const m = new Map<string, number>();
-      for (const x of arr.filter((x) => x.type === "expense" && !x.reimbursable)) {
+      for (const x of arr.filter((x) => x.type === "expense" && isReportableTx(x))) {
         const name = catById(state, x.categoryId)?.name ?? "نامشخص";
         m.set(name, (m.get(name) ?? 0) + x.amount);
       }
@@ -286,7 +303,7 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
         <h1 className="font-display text-3xl md:text-4xl flex items-center gap-3">
           <BarChart3 className="w-8 h-8" style={{ color: "var(--fp-accent)" }} /> گزارش‌ها و تحلیل
         </h1>
-        <div className="flex gap-2" data-nopdf>
+        <div className="flex flex-wrap gap-2" data-nopdf>
           <button className="btn btn-mint btn-sm" onClick={openReport}>
             <Sparkles className="w-4 h-4" /> گزارش هوشمند
           </button>
@@ -430,8 +447,11 @@ export default function ReportsPage({ onOpenSettings }: { onOpenSettings: () => 
                     <span className="flex items-center gap-2 tabular whitespace-nowrap shrink-0">
                       <span style={{ color: "var(--fp-text3)" }}>{faMoney(c.prev)} ←</span>
                       <span style={{ color: "var(--fp-text)" }}>{faMoney(c.cur)}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-full whitespace-nowrap" style={{ background: diff > 0 ? "color-mix(in srgb, var(--fp-coral) 15%, transparent)" : "color-mix(in srgb, var(--fp-mint) 15%, transparent)", color: diff > 0 ? "var(--fp-coral)" : "var(--fp-mint)" }}>
-                        {diff > 0 ? "▲" : "▼"} {faMoney(Math.abs(diff))}
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full whitespace-nowrap" style={{
+                        background: diff === 0 ? "var(--fp-bg3)" : diff > 0 ? "color-mix(in srgb, var(--fp-coral) 15%, transparent)" : "color-mix(in srgb, var(--fp-mint) 15%, transparent)",
+                        color: diff === 0 ? "var(--fp-text3)" : diff > 0 ? "var(--fp-coral)" : "var(--fp-mint)",
+                      }}>
+                        {diff === 0 ? "بدون تغییر" : `${diff > 0 ? "▲" : "▼"} ${faMoney(Math.abs(diff))}`}
                       </span>
                     </span>
                   </div>
