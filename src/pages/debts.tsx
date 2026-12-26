@@ -24,7 +24,18 @@ export default function DebtsPage() {
 
   const emi = useMemo(() => calcEMI(Number(loan.p) || 0, Number(loan.r) || 0, Number(loan.n) || 0), [loan]);
 
-  const list = tab === "inst" ? [] : state.debts.filter((d) => d.kind === tab);
+  const today = todayISO();
+  const list = tab === "inst" ? [] : state.debts
+    .filter((d) => d.kind === tab)
+    .sort((a, b) => {
+      const remainingA = Math.max(0, a.amount - a.paid);
+      const remainingB = Math.max(0, b.amount - b.paid);
+      if ((remainingA > 0) !== (remainingB > 0)) return remainingA > 0 ? -1 : 1;
+      if (remainingA <= 0) return 0;
+      if (!a.due) return b.due ? 1 : 0;
+      if (!b.due) return -1;
+      return a.due.localeCompare(b.due);
+    });
 
   const saveInst = () => {
     if (!instForm) return;
@@ -149,7 +160,7 @@ export default function DebtsPage() {
         )}
       </div>
 
-      <div className="flex gap-1.5 rise-in" style={{ ["--d" as string]: "40ms" }}>
+      <div className="flex flex-wrap gap-1.5 rise-in" style={{ ["--d" as string]: "40ms" }}>
         {([
           ["debt", "بدهی‌ها"],
           ["credit", "طلب‌ها"],
@@ -207,7 +218,8 @@ export default function DebtsPage() {
           )}
           {list.length === 0 && <div className="card rise-in"><Empty text={tab === "debt" ? "هیچ بدهی‌ای نداری — آفرین! 🎉" : tab === "credit" ? "طلبی ثبت نشده." : "امانتی ثبت نشده."} /></div>}
           {list.map((d) => {
-            const remaining = d.amount - d.paid;
+            const remaining = Math.max(0, d.amount - d.paid);
+            const isOverdue = d.kind !== "custody" && !!d.due && remaining > 0 && d.due < today;
             return (
               <div key={d.id} className="card p-4 rise-in" style={d.kind === "custody" ? { borderColor: "color-mix(in srgb, var(--fp-accent) 35%, var(--fp-border))" } : undefined}>
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -219,7 +231,11 @@ export default function DebtsPage() {
                     {d.kind === "custody" && <p className="text-[10.5px] font-bold mt-0.5" style={{ color: "var(--fp-accent)" }}>وجه متعلق به دیگری · نزد شما نگه‌داری می‌شود</p>}
                     {d.note && <p className="min-w-0 text-[10.5px] font-bold mt-0.5 break-words [overflow-wrap:anywhere]" style={{ color: "var(--fp-text3)" }}>{d.note}</p>}
                     {d.linkedTransactionId && <p className="text-[10px] font-black mt-0.5" style={{ color: "var(--fp-accent)" }}>طلب امانی · ثبت خودکار تراکنش هنگام دریافت</p>}
-                    {d.due && d.kind !== "custody" && <p className="text-[10.5px] font-bold mt-0.5" style={{ color: "var(--fp-text3)" }}>سررسید: {faDate(d.due)}</p>}
+                    {d.due && d.kind !== "custody" && (
+                      <p className="text-[10.5px] font-bold mt-0.5" style={{ color: isOverdue ? "var(--fp-coral)" : "var(--fp-text3)" }}>
+                        {isOverdue ? `سررسید گذشته (${faDate(d.due)})` : `سررسید: ${faDate(d.due)}`}
+                      </p>
+                    )}
                   </div>
                   <div className="text-end shrink-0">
                     <p className="text-[14px] font-black tabular whitespace-nowrap" style={{ color: d.kind === "debt" ? "var(--fp-coral)" : d.kind === "custody" ? "var(--fp-accent)" : "var(--fp-mint)" }}>
@@ -363,13 +379,16 @@ export default function DebtsPage() {
         <div className="flex justify-end gap-2 mt-5">
           <button className="btn btn-ghost" onClick={() => setPayFor(null)}>انصراف</button>
           <button className="btn btn-mint" onClick={() => {
-            const v = Math.min(Number(payAmt) || 0, payFor?.remaining ?? 0);
-            if (v <= 0) return toast("warn", "مبلغ معتبر نیست.");
+            const rawAmount = Number(payAmt) || 0;
+            if (rawAmount <= 0) return toast("warn", "مبلغ معتبر نیست.");
+            if (!payFor) return;
+            if (rawAmount > payFor.remaining) return toast("warn", "مبلغ واردشده از باقی‌مانده بیشتر است.");
+            const v = rawAmount;
             const targetAccountId = payAcc || state.accounts[0]?.id;
             if (!targetAccountId) return toast("warn", "لطفاً ابتدا یک حساب بسازید.");
-            const isDebt = payFor?.kind === "debt";
+            const isDebt = payFor.kind === "debt";
             mutate((d) => {
-              const x = d.debts.find((y) => y.id === payFor!.id);
+              const x = d.debts.find((y) => y.id === payFor.id);
               if (x) x.paid = Math.min(x.amount, x.paid + v);
               const cat = d.categories.find((c) => c.type === (isDebt ? "expense" : "income"));
               d.transactions.unshift({
@@ -411,7 +430,7 @@ export default function DebtsPage() {
                   const x = d.debts.find((y) => y.id === editDebt.id);
                   if (x) Object.assign(x, {
                     person: editDebt.person.trim(), amount: editDebt.amount,
-                    paid: Math.min(editDebt.paid, editDebt.amount), due: editDebt.due, note: editDebt.note?.trim() || undefined,
+                    paid: Math.min(editDebt.amount, Math.max(0, editDebt.paid)), due: editDebt.due, note: editDebt.note?.trim() || undefined,
                   });
                 }, `ویرایش ${editDebt.kind === "debt" ? "بدهی" : editDebt.kind === "credit" ? "طلب" : "امانت"} «${editDebt.person.trim()}»`);
                 toast("ok", "ویرایش ذخیره شد.");
@@ -533,6 +552,7 @@ function toEnDigitsLocal(s: string): string {
 
 function AddDebtForm({ kind, onDone }: { kind: "debt" | "credit" | "custody"; onDone: () => void }) {
   const { mutate } = useStore();
+  const toast = useToast();
   const [person, setPerson] = useState("");
   const [amount, setAmount] = useState("");
   const [due, setDue] = useState(todayISO());
@@ -546,9 +566,11 @@ function AddDebtForm({ kind, onDone }: { kind: "debt" | "credit" | "custody"; on
         {kind === "custody" && <p className="text-[11px] font-bold leading-5" style={{ color: "var(--fp-text3)" }}>این مبلغ از قبل در موجودی حساب شماست و متعلق به {person.trim() || "شخص دیگری"} است؛ این ثبت فقط برای تفکیک و گزارش امانت است.</p>}
         <Field label="یادداشت"><TInput value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <button className="btn btn-gold mt-1" onClick={() => {
-          if (!person.trim() || !Number(amount)) return;
+          if (!person.trim()) return toast("warn", "نام شخص را وارد کنید.");
+          const amountValue = Number(amount);
+          if (!Number.isFinite(amountValue) || amountValue <= 0) return toast("warn", "مبلغ باید بزرگ‌تر از صفر باشد.");
           mutate((d) => {
-            d.debts.push({ id: uid(), kind, person: person.trim(), amount: Number(amount), paid: 0, due, note: note.trim() || undefined });
+            d.debts.push({ id: uid(), kind, person: person.trim(), amount: amountValue, paid: 0, due: kind === "custody" ? undefined : due, note: note.trim() || undefined });
           }, `${kind === "debt" ? "بدهی" : kind === "credit" ? "طلب" : "امانت"} «${person.trim()}» ثبت شد`);
           setPerson(""); setAmount(""); setNote(""); onDone();
         }}>
