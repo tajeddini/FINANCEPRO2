@@ -94,15 +94,17 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
     if (resolved.some((item) => !item.account) && !fallbackAccount) {
       return toast("warn", "یک حساب مقصد برای ردیف‌های بدون حسابِ منطبق انتخاب کنید.");
     }
+    const baseCreatedAt = Date.now();
     mutate((d) => {
-      for (const { row, account } of resolved) {
+      resolved.forEach(({ row, account }, index) => {
         d.transactions.unshift({
           id: uid(), date: row.date, type: row.type, amount: row.amount,
-          title: row.title, categoryId: row.categoryId || d.categories[0]?.id || "",
+          title: row.title,
+          categoryId: row.categoryId || d.categories.find((category) => category.type === row.type)?.id || d.categories[0]?.id || "",
           accountId: account?.id ?? fallbackAccount!.id,
-          createdAt: Date.now(), source: "app",
+          createdAt: baseCreatedAt + (resolved.length - index), source: "app",
         });
-      }
+      });
     }, `ورود ${faNum(importDraft.rows.length)} تراکنش از ${importDraft.label}`);
     toast("ok", `${faNum(importDraft.rows.length)} تراکنش وارد شد${importDraft.errors ? `، ${faNum(importDraft.errors)} خط نادیده گرفته شد` : ""}.`);
     setImportDraft(null);
@@ -122,6 +124,7 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
     } else {
       const reader = new FileReader();
       reader.onload = () => applyCsvText(String(reader.result), "CSV");
+      reader.onerror = () => toast("err", "خواندن فایل CSV ناموفق بود.");
       reader.readAsText(file);
     }
   };
@@ -199,6 +202,11 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
           <button type="button" className="chip" onClick={() => setQ("")} aria-label="پاک کردن جست‌وجو">
             <X className="w-3 h-3" /> پاک‌کردن
           </button>
+          {type !== "all" && naturalSearch.type !== undefined && type !== naturalSearch.type && (
+            <p className="basis-full text-[10px] font-bold" style={{ color: "var(--fp-text3)" }}>
+              نوع فیلتر انتخاب‌شده با نوع تشخیص‌داده‌شده از متن جست‌وجو تعارض دارد.
+            </p>
+          )}
         </div>
       )}
 
@@ -363,7 +371,7 @@ export default function TransactionsPage({ initQuery, initCat }: { initQuery?: s
             )}
             <div className="flex justify-end gap-2">
               <button className="btn btn-ghost" onClick={() => setImportDraft(null)}>انصراف</button>
-              <button className="btn btn-gold" onClick={commitImport}>تأیید و ورود</button>
+              <button className="btn btn-gold" onClick={commitImport} disabled={state.accounts.length === 0}>تأیید و ورود</button>
             </div>
           </div>
         )}
