@@ -18,6 +18,7 @@ export default function DebtsPage() {
   const [qr, setQr] = useState<string | null>(null);
   const [instForm, setInstForm] = useState<null | { id?: string; title: string; total: string; months: string; amountPerMonth: string; start: string; accountId: string; categoryId: string }>(null);
   const [payInst, setPayInst] = useState<{ inst: Installment; idx: number } | null>(null);
+  const [payInstAmt, setPayInstAmt] = useState("");
   const [payInstAcc, setPayInstAcc] = useState("");
   const [loan, setLoan] = useState({ p: "10000000", r: "18", n: "12" });
   const [splitForm, setSplitForm] = useState<{ title: string; total: string; people: string; shares: string } | null>(null);
@@ -52,6 +53,9 @@ export default function DebtsPage() {
     if (!title) return toast("warn", "عنوان قسط را بنویسید.");
     if (total <= 0) return toast("warn", "مبلغ کل باید بزرگ‌تر از صفر باشد.");
     if (apm <= 0) return toast("warn", "مبلغ هر قسط را خودت وارد کن.");
+    if (state.accounts.length > 0 && !state.accounts.some((account) => account.id === instForm.accountId)) {
+      return toast("warn", "یک حساب معتبر انتخاب کنید.");
+    }
     const base = { title, total, months, amountPerMonth: apm, start: instForm.start, accountId: instForm.accountId, categoryId: instForm.categoryId || undefined };
     if (instForm.id) {
       mutate((d) => {
@@ -89,14 +93,21 @@ export default function DebtsPage() {
     setInstForm(null);
   };
 
-  const payMonth = (inst: Installment, idx: number, accountId?: ID) => {
+  const payMonth = (inst: Installment, idx: number, accountId?: ID, customAmount?: number) => {
     const accId = accountId ?? inst.accountId;
     const accName = accById(state, accId)?.name ?? "حساب";
+    const scheduledMonth = inst.schedule?.[idx];
+    if (!scheduledMonth || scheduledMonth.paidAt) return;
+    const paidAmount = customAmount ?? scheduledMonth.amount;
+    if (!Number.isFinite(paidAmount) || paidAmount <= 0) {
+      return toast("warn", "مبلغ پرداختی معتبر نیست.");
+    }
     mutate((d) => {
       const x = d.installments.find((y) => y.id === inst.id);
       if (!x) return;
       const m = x.schedule?.[idx];
       if (!m || m.paidAt) return;
+      m.amount = paidAmount;
       m.paidAt = Date.now();
       x.paidCount = x.schedule.filter((mm) => !!mm.paidAt).length;
       const catId = x.categoryId ?? d.categories.find((c) => c.name === "متفرقه")?.id ?? d.categories.find((c) => c.type === "expense")?.id ?? "";
@@ -106,7 +117,7 @@ export default function DebtsPage() {
       m.txId = txId;
       d.transactions.unshift({
         id: txId, date: todayISO(), type: "expense",
-        amount: m.amount, title: `قسط ${faNum(idx + 1)} «${x.title}»`, categoryId: catId,
+        amount: paidAmount, title: `قسط ${faNum(idx + 1)} «${x.title}»`, categoryId: catId,
         accountId: accId, payMethod: method, createdAt: Date.now(), source: "app",
         linkedInstallmentId: x.id, linkedInstallmentIndex: idx,
       });
@@ -123,9 +134,18 @@ export default function DebtsPage() {
     if (total <= 0) return toast("warn", "مبلغ کل باید بزرگ‌تر از صفر باشد.");
     if (people.length === 0) return toast("warn", "حداقل یک نفر را وارد کنید.");
     const uniquePeople = [...new Set(people)];
-    const manualShares = splitForm.shares.split(/[,،\n]/).map((share) => Number(toEnDigits(share.trim())) || 0).filter((share) => share > 0);
+    const shareTokens = splitForm.shares.split(/[،,\n]/).map((share) => share.trim()).filter(Boolean);
+    const manualShares: number[] = [];
+    for (const token of shareTokens) {
+      const normalized = toEnDigits(token.replace(/[٬\s]/g, ""));
+      const share = Number(normalized);
+      if (!/^\d+$/.test(normalized) || !Number.isSafeInteger(share) || share < 0) {
+        return toast("warn", "سهم‌ها باید عدد صحیحِ نامنفی باشند.");
+      }
+      manualShares.push(share);
+    }
     let shares: number[];
-    if (manualShares.length > 0) {
+    if (shareTokens.length > 0) {
       if (manualShares.length !== uniquePeople.length) return toast("warn", "تعداد سهم‌ها باید با تعداد افراد برابر باشد.");
       if (manualShares.reduce((sum, share) => sum + share, 0) !== total) return toast("warn", "جمع سهم‌ها باید برابر مبلغ کل باشد.");
       shares = manualShares;
@@ -201,7 +221,14 @@ export default function DebtsPage() {
                 })}
               </div>
               <div className="flex justify-end mt-3">
-                <DeleteBtn onClick={() => { trashItem("splits", split.id, split.title); toast("warn", "تقسیم دنگ حذف شد."); }} />
+                <DeleteBtn onClick={() => {
+                  const hasLinkedDebts = (split.members ?? []).some((member) =>
+                    member.debtId && state.debts.some((debt) => debt.id === member.debtId));
+                  trashItem("splits", split.id, split.title);
+                  toast("warn", hasLinkedDebts
+                    ? "تقسیم دنگ حذف شد؛ طلب‌های ایجادشده در برگهٔ «طلب‌ها» باقی می‌مانند تا آنجا ویرایش یا حذف شوند."
+                    : "تقسیم دنگ حذف شد.");
+                }} />
               </div>
             </div>
           ))}
@@ -304,10 +331,19 @@ export default function DebtsPage() {
                           <span className="text-[10.5px] font-bold shrink-0 whitespace-nowrap flex items-center gap-1" style={{ color: m.paidAt ? "var(--fp-mint)" : "var(--fp-text3)" }}>
                             {m.paidAt && <Check className="w-3.5 h-3.5" />} قسط {faNum(idx + 1)}
                           </span>
-                          <span className="text-[10.5px] font-bold flex-1 min-w-0 truncate" style={{ color: "var(--fp-text3)" }}>{jalaliShort(m.due)}</span>
+                          <span className="text-[10.5px] font-bold flex-1 min-w-0 truncate" style={{ color: !m.paidAt && m.due < today ? "var(--fp-coral)" : "var(--fp-text3)" }}>{jalaliShort(m.due)}</span>
+                          {!m.paidAt && m.due < today && (
+                            <span className="text-[9px] font-black shrink-0 whitespace-nowrap" style={{ color: "var(--fp-coral)" }}>سررسید گذشته</span>
+                          )}
                           <span className="text-[11px] font-black tabular shrink-0 whitespace-nowrap">{faMoney(m.amount)}</span>
                           {!m.paidAt && (
-                            <button className="btn btn-mint btn-sm !py-0.5 !text-[10px] shrink-0" onClick={() => { setPayInst({ inst: x, idx }); setPayInstAcc(x.accountId); }}>پرداخت</button>
+                            <button className="btn btn-mint btn-sm !py-0.5 !text-[10px] shrink-0" onClick={() => {
+                              setPayInst({ inst: x, idx });
+                              setPayInstAmt(String(m.amount));
+                              setPayInstAcc(state.accounts.some((account) => account.id === x.accountId)
+                                ? x.accountId
+                                : (state.accounts[0]?.id ?? ""));
+                            }}>پرداخت</button>
                           )}
                         </div>
                       ))}
@@ -500,6 +536,9 @@ export default function DebtsPage() {
                 <span className="text-[12px] font-black" style={{ color: "var(--fp-text2)" }}>سررسید: {m ? jalaliShort(m.due) : "—"}</span>
                 <span className="font-display text-2xl tabular" style={{ color: "var(--fp-accent)" }}>{faMoney(m?.amount ?? 0)} <span className="text-[11px]" style={{ color: "var(--fp-text3)" }}>تومان</span></span>
               </div>
+              <Field label="مبلغ پرداختی (تومان)">
+                <AmountInput value={payInstAmt} onChange={setPayInstAmt} />
+              </Field>
               <div>
                 <p className="text-[12px] font-black mb-2">این قسط از کدام حساب پرداخت شود؟</p>
                 <div className="grid gap-2">
@@ -526,8 +565,12 @@ export default function DebtsPage() {
               <div className="flex justify-end gap-2">
                 <button className="btn btn-ghost" onClick={() => setPayInst(null)}>انصراف</button>
                 <button className="btn btn-mint" onClick={() => {
-                  if (!payInstAcc) return toast("warn", "یک حساب انتخاب کن.");
-                  payMonth(payInst.inst, payInst.idx, payInstAcc);
+                  const amt = Math.round(Number(payInstAmt) || 0);
+                  if (amt <= 0) return toast("warn", "مبلغ پرداختی معتبر نیست.");
+                  if (!state.accounts.some((account) => account.id === payInstAcc)) {
+                    return toast("warn", "یک حساب معتبر انتخاب کنید.");
+                  }
+                  payMonth(payInst.inst, payInst.idx, payInstAcc, amt);
                   setPayInst(null);
                 }}><Check className="w-4 h-4" strokeWidth={3} /> ثبت پرداخت</button>
               </div>
