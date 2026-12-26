@@ -35,15 +35,21 @@ export default function NotesPage() {
     for (const n of state.notes) if (n.cat) s.add(n.cat);
     return [...s];
   }, [state.notes]);
+  const hasUncategorized = state.notes.some((note) => !note.cat);
+  const effectiveCategoryFilter = categoryFilter === "__all"
+    ? "__all"
+    : categoryFilter === "__uncategorized"
+      ? hasUncategorized ? "__uncategorized" : "__all"
+      : catOptions.includes(categoryFilter) ? categoryFilter : "__all";
 
   const notes = useMemo(() => {
-    const term = q.trim();
+    const term = q.trim().toLowerCase();
     return [...state.notes]
-      .filter((n) => !term || (n.title + n.body + (n.cat ?? "")).includes(term))
-      .filter((n) => categoryFilter === "__all"
-        || (categoryFilter === "__uncategorized" ? !n.cat : n.cat === categoryFilter))
+      .filter((n) => !term || [n.title, n.body, n.cat ?? ""].join("\n").toLowerCase().includes(term))
+      .filter((n) => effectiveCategoryFilter === "__all"
+        || (effectiveCategoryFilter === "__uncategorized" ? !n.cat : n.cat === effectiveCategoryFilter))
       .sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.createdAt - a.createdAt);
-  }, [state.notes, q, categoryFilter]);
+  }, [state.notes, q, effectiveCategoryFilter]);
 
   const startEdit = (n: Note) => {
     setEditing(n); setTitle(n.title); setDate(n.date); setBody(n.body); setColor(n.color); setCat(n.cat ?? ""); setCreatingCategory(false);
@@ -103,12 +109,12 @@ export default function NotesPage() {
             <TInput className="!ps-9" placeholder="جست‌وجو در یادداشت‌ها…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <div className="flex flex-wrap gap-1.5" aria-label="فیلتر دستهٔ یادداشت‌ها">
-            <button type="button" className={`chip ${categoryFilter === "__all" ? "chip-on" : ""}`} onClick={() => setCategoryFilter("__all")}>همه</button>
+            <button type="button" className={`chip ${effectiveCategoryFilter === "__all" ? "chip-on" : ""}`} onClick={() => setCategoryFilter("__all")}>همه</button>
             {catOptions.map((category) => (
-              <button key={category} type="button" className={`chip ${categoryFilter === category ? "chip-on" : ""}`} onClick={() => setCategoryFilter(category)}>{category}</button>
+              <button key={category} type="button" className={`chip ${effectiveCategoryFilter === category ? "chip-on" : ""}`} onClick={() => setCategoryFilter(category)}>{category}</button>
             ))}
-            {state.notes.some((note) => !note.cat) && (
-              <button type="button" className={`chip ${categoryFilter === "__uncategorized" ? "chip-on" : ""}`} onClick={() => setCategoryFilter("__uncategorized")}>بدون دسته</button>
+            {hasUncategorized && (
+              <button type="button" className={`chip ${effectiveCategoryFilter === "__uncategorized" ? "chip-on" : ""}`} onClick={() => setCategoryFilter("__uncategorized")}>بدون دسته</button>
             )}
           </div>
         </div>
@@ -116,7 +122,11 @@ export default function NotesPage() {
 
       {tab === "notes" && (notes.length === 0 ? (
         <div className="card rise-in" style={{ ["--d" as string]: "80ms" }}>
-          <Empty text={q.trim() ? "یادداشتی با این عبارت پیدا نشد." : "هنوز یادداشتی ندارید — اولین را بسازید."} />
+          <Empty text={q.trim()
+            ? "یادداشتی با این عبارت پیدا نشد."
+            : effectiveCategoryFilter !== "__all"
+              ? "یادداشتی در این دسته پیدا نشد."
+              : "هنوز یادداشتی ندارید — اولین را بسازید."} />
         </div>
       ) : (
         <div className="columns-1 sm:columns-2 lg:columns-3 gap-4 [column-fill:balance]">
@@ -218,7 +228,7 @@ export default function NotesPage() {
                     <TInput value={newChecklistItem[checklist.id] ?? ""}
                       onChange={(event) => setNewChecklistItem((current) => ({ ...current, [checklist.id]: event.target.value }))}
                       onKeyDown={(event) => {
-                        if (event.key !== "Enter") return;
+                        if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
                         const text = (newChecklistItem[checklist.id] ?? "").trim();
                         if (!text) return;
                         mutate((d) => {
@@ -249,7 +259,7 @@ export default function NotesPage() {
         {checklistForm && (
           <div className="grid gap-3.5">
             <Field label="عنوان چک‌لیست"><TInput value={checklistForm.title} onChange={(event) => setChecklistForm({ ...checklistForm, title: event.target.value })} placeholder="مثلاً: وسایل سفر" autoFocus /></Field>
-            <Field label="آیتم‌ها (هر آیتم در یک خط)" hint="می‌توانید این‌ها را خالی بگذارید و بعداً اضافه کنید.">
+            <Field label="آیتم‌ها (با خط جدید یا کاما جدا کنید)" hint="می‌توانید این‌ها را خالی بگذارید و بعداً اضافه کنید.">
               <textarea value={checklistForm.items} onChange={(event) => setChecklistForm({ ...checklistForm, items: event.target.value })}
                 rows={6} className="input !leading-7 resize-y" placeholder={"پاسپورت\nکارت بانکی\nشارژر"}
                 style={{ background: "var(--fp-bg)", border: "1px solid var(--fp-border)" }} />
@@ -274,7 +284,7 @@ export default function NotesPage() {
         )}
       </Modal>
 
-      <Modal open={openForm} onClose={() => setOpenForm(false)} title={editing ? "ویرایش یادداشت" : "یادداشت جدید"}>
+      <Modal open={openForm} onClose={() => { setOpenForm(false); setEditing(null); }} title={editing ? "ویرایش یادداشت" : "یادداشت جدید"}>
         <div className="grid gap-3.5">
           <Field label="عنوان"><TInput value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثلاً: ایدهٔ پس‌انداز" autoFocus /></Field>
           <Field label="تاریخ (شمسی)"><JalaliPicker value={date} onChange={setDate} /></Field>
