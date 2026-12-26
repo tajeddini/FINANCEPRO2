@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { useStore } from "../../lib/data";
+import { isReportableTx, useStore } from "../../lib/data";
 import { faMoney, faNum, inRange, jalaliMonthRange, jalaliToday, uid } from "../../lib/utils";
 import { AmountInput, Bar, CatGlyph, DeleteBtn, EditBtn, Empty, Field, Modal, TSelect, useToast } from "../../ui";
 
@@ -15,9 +15,10 @@ export default function BudgetsTab() {
       <div className="flex justify-end">
         <button className="btn btn-gold btn-sm" onClick={() => setForm({ categoryId: state.categories.find((c) => c.type === "expense")?.id ?? "", limit: "" })}><Plus className="w-4 h-4" strokeWidth={3} /> بودجه جدید</button>
       </div>
+      {state.budgets.length === 0 && <div className="card"><Empty text="هنوز بودجه‌ای تعریف نشده است." /></div>}
       {state.budgets.map((b) => {
         const cat = state.categories.find((c) => c.id === b.categoryId);
-        const spent = state.transactions.filter((x) => x.categoryId === b.categoryId && x.type === "expense" && !x.reimbursable && inRange(x.date, mr)).reduce((a, x) => a + x.amount, 0);
+        const spent = state.transactions.filter((x) => x.categoryId === b.categoryId && x.type === "expense" && isReportableTx(x) && inRange(x.date, mr)).reduce((a, x) => a + x.amount, 0);
         const pct = b.limit > 0 ? (spent / b.limit) * 100 : 0;
         return (
           <div key={b.id} className="card p-4 rise-in">
@@ -27,7 +28,7 @@ export default function BudgetsTab() {
               </p>
               <div className="flex gap-1.5 shrink-0">
                 <EditBtn onClick={() => setForm({ id: b.id, categoryId: b.categoryId, limit: String(b.limit) })} />
-                <DeleteBtn onClick={() => { trashItem("budgets", b.id, `بودجهٔ ${cat?.name}`); toast("warn", "بودجه حذف شد."); }} />
+                <DeleteBtn onClick={() => { trashItem("budgets", b.id, `بودجهٔ ${cat?.name ?? "نامشخص"}`); toast("warn", "بودجه حذف شد."); }} />
               </div>
             </div>
             <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 text-[11px] font-black mb-1.5">
@@ -50,15 +51,20 @@ export default function BudgetsTab() {
             <div className="flex justify-end gap-2 mt-1">
               <button className="btn btn-ghost" onClick={() => setForm(null)}>انصراف</button>
               <button className="btn btn-gold" onClick={() => {
-                if (!Number(form.limit)) return toast("warn", "سقف را وارد کنید.");
+                if (!form.categoryId) return toast("warn", "یک دسته انتخاب کنید.");
+                const limit = Number(form.limit);
+                if (!(limit > 0)) return toast("warn", "سقف را بزرگ‌تر از صفر وارد کنید.");
+                if (state.budgets.some((budget) => budget.categoryId === form.categoryId && budget.id !== form.id)) {
+                  return toast("warn", "برای این دسته قبلاً بودجه ثبت شده است.");
+                }
                 if (form.id) {
                   mutate((d) => {
                     const b = d.budgets.find((x) => x.id === form.id);
-                    if (b) Object.assign(b, { categoryId: form.categoryId, limit: Number(form.limit) });
+                    if (b) Object.assign(b, { categoryId: form.categoryId, limit });
                   }, "بودجه ویرایش شد");
                 } else {
                   mutate((d) => {
-                    d.budgets.push({ id: uid(), categoryId: form.categoryId, limit: Number(form.limit) });
+                    d.budgets.push({ id: uid(), categoryId: form.categoryId, limit });
                   }, "بودجه ثبت شد");
                 }
                 toast("ok", "ذخیره شد."); setForm(null);

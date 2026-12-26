@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { getTags, useStore } from "../../lib/data";
+import { DEFAULT_TAGS, getTags, useStore } from "../../lib/data";
 import { faNum, uid } from "../../lib/utils";
 import { DeleteBtn, EditBtn, Field, Modal, TInput, useToast } from "../../ui";
 
@@ -42,7 +42,7 @@ export default function TagsTab() {
             <Field label="نام برچسب"><TInput value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="مثلاً: ضروری" /></Field>
             <Field label="توضیح"><TInput value={form.desc} onChange={(e) => setForm({ ...form, desc: e.target.value })} placeholder="این برچسب چه معنایی دارد؟" /></Field>
             <Field label="رنگ">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {["#ff7a6b", "#e8b04b", "#5ec8de", "#57d9a3", "#f28fc0", "#8f7ae8"].map((c) => (
                   <button key={c} onClick={() => setForm({ ...form, color: c })} className="w-8 h-8 rounded-full cursor-pointer transition-transform hover:scale-110"
                     style={{ background: c, outline: form.color === c ? "2.5px solid var(--fp-text)" : "none", outlineOffset: 2 }} />
@@ -55,6 +55,7 @@ export default function TagsTab() {
                 if (!form.label.trim()) return toast("warn", "نام برچسب را بنویسید.");
                 if (form.id) {
                   mutate((d) => {
+                    if (d.tags.length === 0) d.tags = DEFAULT_TAGS.map((tag) => ({ ...tag }));
                     const t = d.tags.find((x) => x.id === form.id);
                     if (t) Object.assign(t, { label: form.label.trim(), color: form.color, desc: form.desc.trim() || undefined });
                   }, `برچسب «${form.label.trim()}» ویرایش شد`);

@@ -13,6 +13,7 @@ export default function GoalsTab() {
       <div className="flex justify-end">
         <button className="btn btn-gold btn-sm" onClick={() => setForm({ title: "", target: "", saved: "0" })}><Plus className="w-4 h-4" strokeWidth={3} /> هدف جدید</button>
       </div>
+      {state.savings_goals.length === 0 && <div className="card"><Empty text="هنوز هدف پس‌اندازی ثبت نشده است." /></div>}
       {state.savings_goals.map((g) => {
         const pct = g.target > 0 ? (g.saved / g.target) * 100 : 0;
         return (
@@ -41,15 +42,19 @@ export default function GoalsTab() {
             <div className="flex justify-end gap-2 mt-1">
               <button className="btn btn-ghost" onClick={() => setForm(null)}>انصراف</button>
               <button className="btn btn-gold" onClick={() => {
-                if (!form.title.trim() || !Number(form.target)) return toast("warn", "عنوان و مبلغ هدف را کامل کنید.");
+                const target = Number(form.target);
+                const saved = Number(form.saved) || 0;
+                if (!form.title.trim()) return toast("warn", "عنوان هدف را بنویسید.");
+                if (!(target > 0)) return toast("warn", "مبلغ هدف باید بزرگ‌تر از صفر باشد.");
+                if (saved < 0) return toast("warn", "مبلغ پس‌انداز نمی‌تواند منفی باشد.");
                 if (form.id) {
                   mutate((d) => {
                     const g = d.savings_goals.find((x) => x.id === form.id);
-                    if (g) Object.assign(g, { title: form.title.trim(), target: Number(form.target), saved: Number(form.saved) || 0 });
+                    if (g) Object.assign(g, { title: form.title.trim(), target, saved });
                   }, `هدف «${form.title.trim()}» ویرایش شد`);
                 } else {
                   mutate((d) => {
-                    d.savings_goals.push({ id: uid(), title: form.title.trim(), target: Number(form.target), saved: Number(form.saved) || 0 });
+                    d.savings_goals.push({ id: uid(), title: form.title.trim(), target, saved });
                   }, `هدف «${form.title.trim()}» ثبت شد`);
                 }
                 toast("ok", "ذخیره شد."); setForm(null);
