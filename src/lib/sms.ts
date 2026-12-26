@@ -42,9 +42,10 @@ export interface PendingSmsTransaction {
   raw: string;
   parsed: SmsParse;
   createdAt: number;
-  status: "pending" | "used";
+  status: "pending" | "used" | "ignored";
   transactionId?: string;
   usedAt?: number;
+  ignoredAt?: number;
 }
 
 export const SMS_ACCOUNT_MAP: SmsAccountConfig[] = [
@@ -263,7 +264,7 @@ const normalizeStoredSms = (item: PendingSmsTransaction): PendingSmsTransaction 
   const balance = item.parsed.balance;
   return {
     ...item,
-    status: item.status === "used" ? "used" : "pending",
+    status: item.status === "used" ? "used" : item.status === "ignored" ? "ignored" : "pending",
     parsed: {
       ...item.parsed,
       amountToman: Math.round(amount / 10),
@@ -314,9 +315,35 @@ export function markSmsUsed(id: string, transactionId: string) {
   savePendingSms(items);
 }
 
+export function markSmsIgnored(id: string): void {
+  const items = loadPendingSms();
+  const item = items.find((entry) => entry.id === id);
+  if (!item) return;
+  item.status = "ignored";
+  item.ignoredAt = Date.now();
+  savePendingSms(items);
+}
+
+export function restoreIgnoredSms(id: string): void {
+  const items = loadPendingSms();
+  const item = items.find((entry) => entry.id === id);
+  if (!item) return;
+  item.status = "pending";
+  delete item.ignoredAt;
+  savePendingSms(items);
+}
+
 export function removeUsedSms(id: string): boolean {
   const items = loadPendingSms();
   const next = items.filter((item) => item.id !== id || item.status !== "used");
+  if (next.length === items.length) return false;
+  savePendingSms(next);
+  return true;
+}
+
+export function removeIgnoredSms(id: string): boolean {
+  const items = loadPendingSms();
+  const next = items.filter((item) => item.id !== id || item.status !== "ignored");
   if (next.length === items.length) return false;
   savePendingSms(next);
   return true;
