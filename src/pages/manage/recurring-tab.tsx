@@ -31,7 +31,7 @@ export default function RecurringTab() {
                 {r.type === "income" ? "درآمد" : "هزینه"} · {account?.name ?? "حساب نامشخص"} · روز {faNum(r.dayOfMonth)} هر ماه · {faMoney(r.amount)} تومان
               </p>
               <p className="text-[10px] font-bold mt-1" style={{ color: r.lastRun === currentMonth ? "var(--fp-mint)" : "var(--fp-text3)" }}>
-                {r.lastRun === currentMonth ? "این ماه اجرا شده" : r.lastRun ? `آخرین اجرا: ${r.lastRun}` : "هنوز اجرا نشده"}
+                {r.lastRun === currentMonth ? "این ماه اجرا شده" : r.lastRun ? `آخرین اجرا: ${faNum(r.lastRun)}` : "هنوز اجرا نشده"}
               </p>
             </div>
             <span className="shrink-0"><DeleteBtn onClick={() => { trashItem("recurring", r.id, r.title); toast("warn", "حذف شد."); }} /></span>

@@ -80,7 +80,7 @@ export default function SubscriptionsTab() {
                 {subscription.cycle === "monthly" ? "ماهانه" : "سالانه"} · تمدید {faDate(subscription.renew)}
               </p>
             </div>
-            <p className="text-[12px] font-black tabular shrink-0">{faMoney(subscription.amount)} تومان</p>
+            <p className="text-[12px] font-black tabular shrink-0 whitespace-nowrap">{faMoney(subscription.amount)} تومان</p>
             <DeleteBtn onClick={() => { trashItem("subscriptions", subscription.id, subscription.name); toast("warn", "اشتراک حذف شد."); }} />
           </div>
         ))}
