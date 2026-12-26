@@ -8,6 +8,7 @@ import { uid } from "../lib/utils";
 
 const HISTORY_KEY = "fp_ai_chat_history_v1";
 const MAX_HISTORY_MESSAGES = 40;
+export const AI_CHAT_HISTORY_KEY = HISTORY_KEY;
 const STARTERS = [
   "موجودی هر کارتم آخر ماه قبل چقدر بود؟",
   "تحلیل مخارج این ماه و مقایسه با ماه قبل",
@@ -18,22 +19,31 @@ const SYSTEM_PROMPT = `فقط به فارسی طبیعی پاسخ بده، مگ�
 
 type ChatMode = "app" | "general";
 type ChatMessage = { id: string; mode: ChatMode; role: "user" | "assistant"; content: string };
+export type AiChatMessage = ChatMessage;
+
+export function validateAiChatHistory(raw: unknown): AiChatMessage[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((message): message is AiChatMessage =>
+    !!message &&
+    typeof message === "object" &&
+    typeof message.id === "string" &&
+    (message.mode === "app" || message.mode === "general") &&
+    (message.role === "user" || message.role === "assistant") &&
+    typeof message.content === "string"
+  ).slice(-MAX_HISTORY_MESSAGES);
+}
 
 function loadHistory(): ChatMessage[] {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
-    if (!Array.isArray(raw)) return [];
-    return raw.filter((message): message is ChatMessage =>
-      !!message &&
-      typeof message === "object" &&
-      typeof message.id === "string" &&
-      (message.mode === "app" || message.mode === "general") &&
-      (message.role === "user" || message.role === "assistant") &&
-      typeof message.content === "string"
-    ).slice(-MAX_HISTORY_MESSAGES);
+    return validateAiChatHistory(raw);
   } catch {
     return [];
   }
+}
+
+export function loadAiChatHistory(): AiChatMessage[] {
+  return loadHistory();
 }
 
 export default function AiChatPage({ onOpenSettings }: { onOpenSettings: () => void }) {

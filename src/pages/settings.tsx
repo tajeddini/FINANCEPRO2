@@ -14,8 +14,9 @@ import { callAI, fetchOpenRouterFreeModels, validateAiEndpoint, type OpenRouterF
 import { sanitizeStateForExport } from "../lib/backup-sanitize";
 import { base64ToUtf8, isNativePlat, pickFileNative } from "../lib/native-files";
 import { requestNotificationPermission, rescheduleReminders } from "../lib/reminders";
-import { checkSmsPermissions, openSmsAppSettings, requestSmsPermissions } from "../lib/sms";
+import { checkSmsPermissions, loadPendingSms, openSmsAppSettings, requestSmsPermissions, savePendingSms, type PendingSmsTransaction } from "../lib/sms";
 import { dl } from "./shared";
+import { AI_CHAT_HISTORY_KEY, loadAiChatHistory, validateAiChatHistory, type AiChatMessage } from "./ai-chat";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -216,7 +217,12 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
   };
 
   const exportBackup = () => {
-    const blob = new Blob([JSON.stringify(sanitizeStateForExport(state), null, 2)], { type: "application/json" });
+    const payload = {
+      ...sanitizeStateForExport(state),
+      pendingSms: loadPendingSms(),
+      aiChatHistory: loadAiChatHistory(),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     dl(blob, `financepro-backup-${todayISO()}.json`);
     recordBackupExport();
     toast("ok", "پشتیبان JSON دانلود شد.");
@@ -225,10 +231,23 @@ export default function SettingsPage({ user, onLogout, onDelete, onLock }: {
   /* منطق مشترک پارس پشتیبان — هم وب و هم بومی */
   const applyBackupText = (text: string) => {
     try {
-      const data = JSON.parse(text) as AppState;
-      if (!Array.isArray(data.transactions) || !Array.isArray(data.accounts)) throw new Error("bad");
-      mutate((d) => { Object.assign(d, migrateLoadedState(data), { prefs: d.prefs }); }, "بازیابی از پشتیبان");
-      toast("ok", "پشتیبان بازیابی شد — تنظیمات و اتصال ابری این دستگاه حفظ شد.");
+      const raw = JSON.parse(text) as AppState & { pendingSms?: unknown; aiChatHistory?: unknown };
+      if (!Array.isArray(raw.transactions) || !Array.isArray(raw.accounts)) throw new Error("bad");
+      const { pendingSms, aiChatHistory, ...stateData } = raw;
+      mutate((d) => { Object.assign(d, migrateLoadedState(stateData), { prefs: d.prefs }); }, "بازیابی از پشتیبان");
+      if (Array.isArray(pendingSms)) savePendingSms(pendingSms as PendingSmsTransaction[]);
+      let aiChatHistorySaveFailed = false;
+      if (Array.isArray(aiChatHistory)) {
+        const valid: AiChatMessage[] = validateAiChatHistory(aiChatHistory);
+        try {
+          localStorage.setItem(AI_CHAT_HISTORY_KEY, JSON.stringify(valid));
+        } catch {
+          aiChatHistorySaveFailed = true;
+        }
+      }
+      toast(aiChatHistorySaveFailed ? "warn" : "ok", aiChatHistorySaveFailed
+        ? "پشتیبان بازیابی شد، اما ذخیرهٔ تاریخچهٔ گفت‌وگوی هوش مصنوعی ناموفق بود."
+        : "پشتیبان بازیابی شد — تنظیمات و اتصال ابری این دستگاه حفظ شد.");
     } catch {
       toast("err", "فایل پشتیبان معتبر نیست.");
     }
