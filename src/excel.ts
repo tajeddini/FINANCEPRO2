@@ -213,7 +213,7 @@ export async function exportExcel(s: AppState, opts?: {
   const prevMonth = addJalaliMonths(now.jy, now.jm, -1);
   const prevMonthRange = jalaliMonthRange(prevMonth.jy, prevMonth.jm);
   const prevMonthBalances = computeAccountPeriodBalances(s, prevMonthRange);
-  const txs = [...(opts?.txs ?? s.transactions)].sort((a, b) => (b.date + b.createdAt).toString().localeCompare((a.date + a.createdAt).toString()));
+  const txs = [...(opts?.txs ?? s.transactions)].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
   const periodLabel = opts?.periodLabel ?? "همهٔ دوره‌ها";
   const income = txs.filter((t) => t.type === "income" && isReportableTx(t)).reduce((a, t) => a + t.amount, 0);
   const expense = txs.filter((t) => t.type === "expense" && isReportableTx(t)).reduce((a, t) => a + t.amount, 0);
@@ -234,15 +234,17 @@ export async function exportExcel(s: AppState, opts?: {
       c5: t.note || t.title || "—", c6: tagName(t.tag), c7: t.payMethod ?? "—",
       c8: t.type === "income" ? t.amount : -t.amount,
       c9: t.source === "bot" ? "ربات" : "برنامه",
-      c10: t.reimbursable ? "بله" : "—",
+      c10: t.isDebtSettlement ? "تسویه" : t.reimbursable ? "امانی" : "—",
     });
+  });
+  zebra(w1, 2, txs.length + 1, [1, 3, 9], [9]);
+  txs.forEach((t, i) => {
     const row = w1.getRow(i + 2);
     const typeCell = row.getCell(3);
     typeCell.font = { bold: true, size: 10.5, name: "Vazirmatn", color: { argb: t.type === "income" ? "FF1F7A56" : "FFC24A3D" } };
     const amtCell = row.getCell(9);
     amtCell.font = { bold: true, size: 10.5, name: "Vazirmatn", color: { argb: t.type === "income" ? "FF1F7A56" : "FFC24A3D" } };
   });
-  zebra(w1, 2, txs.length + 1, [1, 3, 9], [9]);
   totalRow(w1, `جمع درآمد بازهٔ «${periodLabel}»`, income, 9, "FF1F7A56");
   totalRow(w1, `جمع هزینهٔ بازهٔ «${periodLabel}»`, expense, 9, "FFC24A3D");
   totalRow(w1, "تراز نهایی", income - expense, 9, PINE);
@@ -345,7 +347,7 @@ export async function exportExcel(s: AppState, opts?: {
   ]);
 
   const w5 = makeSheet(wb, "بدهی‌ها و طلب‌ها", [
-    { h: "نوع", w: 10 }, { h: "طرف حساب", w: 22 }, { h: "مبلغ کل", w: 16 }, { h: "پرداخت‌شده", w: 16 },
+    { h: "نوع", w: 22 }, { h: "طرف حساب", w: 22 }, { h: "مبلغ کل", w: 16 }, { h: "پرداخت‌شده", w: 16 },
     { h: "باقی‌مانده", w: 16 }, { h: "سررسید", w: 15 }, { h: "یادداشت", w: 26 },
   ]);
   s.debts.forEach((d) => w5.addRow({
@@ -362,7 +364,7 @@ export async function exportExcel(s: AppState, opts?: {
     w6.addRow({ c0: x.title, c1: x.total, c2: x.amountPerMonth, c3: x.months, c4: x.paidCount, c5: x.months > 0 ? x.paidCount / x.months : 0 });
     w6.getRow(idx + 2).getCell(6).numFmt = "0%";
   });
-  zebra(w6, 2, s.installments.length + 1, [4, 5, 6], [1, 2]);
+  zebra(w6, 2, s.installments.length + 1, [4, 5, 6], [2, 3]);
 
   const w7 = makeSheet(wb, "بودجه‌ها", [
     { h: "دسته", w: 22 }, { h: "سقف ماهانه", w: 17 }, { h: "خرجِ بازه", w: 17 }, { h: "باقی‌مانده", w: 17 }, { h: "وضعیت", w: 13 },
@@ -373,10 +375,13 @@ export async function exportExcel(s: AppState, opts?: {
       c0: s.categories.find((c) => c.id === b.categoryId)?.name ?? "—", c1: b.limit, c2: spent,
       c3: b.limit - spent, c4: spent > b.limit ? "مازاد بر سقف" : "در محدوده",
     });
+  });
+  zebra(w7, 2, s.budgets.length + 1, [5], [2, 3, 4]);
+  s.budgets.forEach((b, idx) => {
+    const spent = txs.filter((t) => t.categoryId === b.categoryId && t.type === "expense" && isReportableTx(t)).reduce((x, t) => x + t.amount, 0);
     const st = w7.getRow(idx + 2).getCell(5);
     st.font = { bold: true, size: 10.5, name: "Vazirmatn", color: { argb: spent > b.limit ? "FFC24A3D" : "FF1F7A56" } };
   });
-  zebra(w7, 2, s.budgets.length + 1, [5], [2, 3, 4]);
 
   const w8 = makeSheet(wb, "دارایی‌ها و اهداف", [
     { h: "بخش", w: 16 }, { h: "عنوان", w: 26 }, { h: "ارزش ۱", w: 18 }, { h: "ارزش ۲", w: 18 }, { h: "توضیح", w: 22 },
@@ -406,7 +411,8 @@ export async function exportExcel(s: AppState, opts?: {
   zebra(w10, 2, s.notes.length + 1, [4], []);
 
   const buf = await wb.xlsx.writeBuffer();
-  download(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `financepro-${periodLabel.replace(/\s+/g, "-")}.xlsx`);
+  const safePeriodLabel = periodLabel.replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "") || "report";
+  download(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `financepro-${safePeriodLabel}.xlsx`);
 }
 
 /** تبدیل بایت‌های یک فایل XLSX به متن CSV (برای ورود بومی در اندروید)
@@ -414,7 +420,7 @@ export async function exportExcel(s: AppState, opts?: {
 export async function xlsxBytesToCsv(bytes: Uint8Array): Promise<string> {
   const { default: ExcelLib } = await import("exceljs");
   const wb: ExcelJS.Workbook = new ExcelLib.Workbook();
-  await wb.xlsx.load(bytes.buffer as ArrayBuffer);
+  await wb.xlsx.load(bytes.slice().buffer);
   const ws = wb.worksheets[0];
   if (!ws) return "";
   const lines: string[] = [];
@@ -514,14 +520,19 @@ export function parseCSV(text: string, s: AppState): {
     const isIncome = /income|درآمد/i.test(type);
     const category = s.categories.find((c) => c.name === catName) ??
       s.categories.find((c) => c.type === (isIncome ? "income" : "expense"));
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(ndate) || !title || !namount) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ndate) || !title) {
+      errors++;
+      continue;
+    }
+    const parsedAmount = parseFloat(namount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       errors++;
       continue;
     }
     const accountName = accountColumn >= 0 ? parts[accountColumn]?.trim() : undefined;
     rows.push({
       date: ndate, type: isIncome ? "income" : "expense", title,
-      categoryId: category?.id ?? "", amount: parseFloat(namount) || 0,
+      categoryId: category?.id ?? "", amount: parsedAmount,
       accountName: accountName || undefined,
     });
   }
