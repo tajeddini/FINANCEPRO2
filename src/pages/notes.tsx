@@ -13,6 +13,17 @@ const NOTE_COLORS = [
   { name: "بنفش", value: "#c9b3ff" },
 ];
 
+function sortByNewestRegistration<T extends object>(items: T[]): T[] {
+  return items
+    .map((item, idx) => {
+      const raw = "createdAt" in item ? item.createdAt : undefined;
+      const ts = typeof raw === "number" ? raw : typeof raw === "string" ? Date.parse(raw) || 0 : 0;
+      return { item, idx, ts };
+    })
+    .sort((a, b) => (b.ts !== a.ts ? b.ts - a.ts : b.idx - a.idx))
+    .map(({ item }) => item);
+}
+
 export default function NotesPage() {
   const { state, mutate, trashItem } = useStore();
   const toast = useToast();
@@ -44,12 +55,20 @@ export default function NotesPage() {
 
   const notes = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return [...state.notes]
-      .filter((n) => !term || [n.title, n.body, n.cat ?? ""].join("\n").toLowerCase().includes(term))
-      .filter((n) => effectiveCategoryFilter === "__all"
-        || (effectiveCategoryFilter === "__uncategorized" ? !n.cat : n.cat === effectiveCategoryFilter))
-      .sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || b.createdAt - a.createdAt);
+    return state.notes
+      .map((note, idx) => ({
+        note,
+        idx,
+        ts: typeof note.createdAt === "number" ? note.createdAt : 0,
+      }))
+      .filter(({ note }) => !term || [note.title, note.body, note.cat ?? ""].join("\n").toLowerCase().includes(term))
+      .filter(({ note }) => effectiveCategoryFilter === "__all"
+        || (effectiveCategoryFilter === "__uncategorized" ? !note.cat : note.cat === effectiveCategoryFilter))
+      .sort((a, b) => Number(b.note.pinned ?? false) - Number(a.note.pinned ?? false)
+        || (b.ts !== a.ts ? b.ts - a.ts : b.idx - a.idx))
+      .map(({ note }) => note);
   }, [state.notes, q, effectiveCategoryFilter]);
+  const sortedChecklists = useMemo(() => sortByNewestRegistration(state.checklists), [state.checklists]);
 
   const startEdit = (n: Note) => {
     setEditing(n); setTitle(n.title); setDate(n.date); setBody(n.body); setColor(n.color); setCat(n.cat ?? ""); setCreatingCategory(false);
@@ -168,10 +187,10 @@ export default function NotesPage() {
 
       {tab === "checklists" && (
         <div className="grid gap-3">
-          {state.checklists.length === 0 ? (
+          {sortedChecklists.length === 0 ? (
             <div className="card"><Empty text="چک‌لیست آماده‌ای ندارید — برای سفر، خرید یا کارهای ماهانه یکی بسازید." /></div>
           ) : (
-            state.checklists.map((checklist) => {
+            sortedChecklists.map((checklist) => {
               const doneCount = checklist.items.filter((item) => item.done).length;
               const pct = checklist.items.length ? Math.round(doneCount / checklist.items.length * 100) : 0;
               return (

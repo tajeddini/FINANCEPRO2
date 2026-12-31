@@ -6,6 +6,17 @@ import { calcEMI, faDate, faMoney, faNum, jalaliShort, todayISO, toEnDigits, uid
 import { AmountInput, Bar, DeleteBtn, EditBtn, Empty, Field, JalaliPicker, Modal, TInput, TSelect, useToast } from "../ui";
 import { Head } from "./shared";
 
+function sortByNewestRegistration<T extends object>(items: T[]): T[] {
+  return items
+    .map((item, idx) => {
+      const raw = "createdAt" in item ? item.createdAt : undefined;
+      const ts = typeof raw === "number" ? raw : typeof raw === "string" ? Date.parse(raw) || 0 : 0;
+      return { item, idx, ts };
+    })
+    .sort((a, b) => (b.ts !== a.ts ? b.ts - a.ts : b.idx - a.idx))
+    .map(({ item }) => item);
+}
+
 export default function DebtsPage() {
   const { state, mutate, trashItem } = useStore();
   const toast = useToast();
@@ -26,17 +37,9 @@ export default function DebtsPage() {
   const emi = useMemo(() => calcEMI(Number(loan.p) || 0, Number(loan.r) || 0, Number(loan.n) || 0), [loan]);
 
   const today = todayISO();
-  const list = tab === "inst" ? [] : state.debts
-    .filter((d) => d.kind === tab)
-    .sort((a, b) => {
-      const remainingA = Math.max(0, a.amount - a.paid);
-      const remainingB = Math.max(0, b.amount - b.paid);
-      if ((remainingA > 0) !== (remainingB > 0)) return remainingA > 0 ? -1 : 1;
-      if (remainingA <= 0) return 0;
-      if (!a.due) return b.due ? 1 : 0;
-      if (!b.due) return -1;
-      return a.due.localeCompare(b.due);
-    });
+  const list = tab === "inst" ? [] : sortByNewestRegistration(state.debts.filter((d) => d.kind === tab));
+  const sortedInstallments = sortByNewestRegistration(state.installments);
+  const sortedSplits = sortByNewestRegistration(state.splits);
 
   const saveInst = () => {
     if (!instForm) return;
@@ -86,7 +89,7 @@ export default function DebtsPage() {
       }
     } else {
       mutate((d) => {
-        d.installments.push({ id: uid(), ...base, paidCount: 0, schedule: buildSchedule(base, 0) });
+        d.installments.push({ id: uid(), ...base, paidCount: 0, schedule: buildSchedule(base, 0), ...{ createdAt: Date.now() } });
       }, `قسط «${title}» ثبت شد`);
       toast("ok", "قسط ثبت شد.");
     }
@@ -160,10 +163,11 @@ export default function DebtsPage() {
         d.debts.push({
           id: debtId, kind: "credit", person: name, amount: shares[index], paid: 0,
           note: `سهم از تقسیم «${title}»`,
+          ...{ createdAt: Date.now() },
         });
         return { name, share: shares[index], debtId };
       });
-      d.splits.push({ id: splitId, title, total, parts: uniquePeople.length, date: todayISO(), members });
+      d.splits.push({ id: splitId, title, total, parts: uniquePeople.length, date: todayISO(), members, ...{ createdAt: Date.now() } });
     }, `تقسیم «${title}» ثبت شد`);
     toast("ok", "تقسیم دنگ ثبت شد و برای هر نفر طلب ساخته شد.");
     setSplitForm(null);
@@ -200,7 +204,7 @@ export default function DebtsPage() {
             </button>
           </div>
           {state.splits.length === 0 && <div className="card p-5"><Empty text="تقسیم دنگی ثبت نشده." /></div>}
-          {state.splits.map((split) => (
+          {sortedSplits.map((split) => (
             <div key={split.id} className="card p-4 rise-in">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-[14px] font-black">{split.title}</p>
@@ -301,8 +305,8 @@ export default function DebtsPage() {
           </div>
           <div className="grid lg:grid-cols-2 gap-4">
             <div className="grid gap-3 content-start">
-              {state.installments.length === 0 && <div className="card p-5"><Empty text="هیچ قسطی ثبت نشده." /></div>}
-              {state.installments.map((x) => {
+              {sortedInstallments.length === 0 && <div className="card p-5"><Empty text="هیچ قسطی ثبت نشده." /></div>}
+              {sortedInstallments.map((x) => {
                 const pct = x.months > 0 ? (x.paidCount / x.months) * 100 : 0;
                 return (
                   <div key={x.id} className="card p-4 rise-in">
@@ -613,7 +617,7 @@ function AddDebtForm({ kind, onDone }: { kind: "debt" | "credit" | "custody"; on
           const amountValue = Number(amount);
           if (!Number.isFinite(amountValue) || amountValue <= 0) return toast("warn", "مبلغ باید بزرگ‌تر از صفر باشد.");
           mutate((d) => {
-            d.debts.push({ id: uid(), kind, person: person.trim(), amount: amountValue, paid: 0, due: kind === "custody" ? undefined : due, note: note.trim() || undefined });
+            d.debts.push({ id: uid(), kind, person: person.trim(), amount: amountValue, paid: 0, due: kind === "custody" ? undefined : due, note: note.trim() || undefined, ...{ createdAt: Date.now() } });
           }, `${kind === "debt" ? "بدهی" : kind === "credit" ? "طلب" : "امانت"} «${person.trim()}» ثبت شد`);
           setPerson(""); setAmount(""); setNote(""); onDone();
         }}>

@@ -295,37 +295,65 @@ export default function DashboardPage({ onQuickAdd, onOpenSmsReview, onOpenTrans
         {recentSms.length > 0 ? (
           <div className="max-h-[420px] overflow-y-auto pe-1">
             <div className="grid gap-2">
-              {recentSms.map((item) => (
-                <div key={item.id}
-                  className="w-full flex items-center gap-2 text-start rounded-xl border px-3 py-2.5 transition-all hover:-translate-y-0.5"
-                  style={{ borderColor: "var(--fp-accent)", background: "var(--fp-bg)" }}>
-                  <button onClick={() => onOpenSmsReview(item)}
-                    className="min-w-0 flex-1 text-start cursor-pointer">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-[12px] font-black truncate flex items-center gap-1.5">
-                        {item.parsed.bankLabel}
-                      </span>
-                      <span className="text-[10px] font-bold whitespace-nowrap" style={{ color: "var(--fp-text3)" }}>
-                        {faMoney(item.parsed.amountToman)} تومان
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[10.5px] font-bold line-clamp-2" style={{ color: "var(--fp-text3)" }}>{item.parsed.raw.slice(0, 90)}</p>
-                  </button>
-                  <button type="button" className="btn btn-mint btn-sm shrink-0" onClick={(event) => { event.stopPropagation(); setSmsTemplatePick(item); }}>
-                    پرکاربرد
-                  </button>
-                  <button type="button" className="btn btn-ghost btn-sm !w-8 !h-8 !p-0 shrink-0"
-                    aria-label="نادیده گرفتن پیامک" title="نادیده گرفتن (ثبت نشود)"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      markSmsIgnored(item.id);
-                      setPendingSms(loadPendingSms());
-                      toast("ok", "پیامک نادیده گرفته شد و دوباره اضافه نمی‌شود.");
-                    }}>
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
+              {recentSms.map((item) => {
+                const account = matchAccountByCard(state.accounts, item.parsed.cardTail, item.parsed.accountNo ?? item.parsed.accountIdentifier)
+                  ?? matchAccountByBankName(state.accounts, item.raw, item.parsed.bankLabel);
+                const balanceDifference = account && item.parsed.balanceToman !== undefined
+                  ? item.parsed.balanceToman - account.balance
+                  : undefined;
+                return (
+                  <div key={item.id}
+                    className="w-full flex items-center gap-2 text-start rounded-xl border px-3 py-2.5 transition-all hover:-translate-y-0.5"
+                    style={{ borderColor: "var(--fp-accent)", background: "var(--fp-bg)" }}>
+                    <button onClick={() => onOpenSmsReview(item)}
+                      className="min-w-0 flex-1 text-start cursor-pointer">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[12px] font-black truncate flex items-center gap-1.5">
+                          {item.parsed.bankLabel}
+                        </span>
+                        <span className="text-[10px] font-bold whitespace-nowrap" style={{ color: "var(--fp-text3)" }}>
+                          {faMoney(item.parsed.amountToman)} تومان
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10.5px] font-bold line-clamp-2" style={{ color: "var(--fp-text3)" }}>{item.parsed.raw.slice(0, 90)}</p>
+                      {account && item.parsed.balanceToman !== undefined && balanceDifference !== undefined && (
+                        <div className="grid gap-0.5 mt-2 text-[10px] font-bold" style={{ color: "var(--fp-text3)" }}>
+                          <p className="flex justify-between gap-2">
+                            <span>باقی‌ماندهٔ پیامک</span>
+                            <span className="whitespace-nowrap">{faMoney(item.parsed.balanceToman)} تومان</span>
+                          </p>
+                          <p className="flex justify-between gap-2">
+                            <span>موجودی فعلی در برنامه</span>
+                            <span className="whitespace-nowrap">{faMoney(account.balance)} تومان</span>
+                          </p>
+                          <p className="flex justify-between gap-2" style={{
+                            color: Math.abs(balanceDifference) > 10 ? "var(--fp-coral)" : "var(--fp-text3)",
+                          }}>
+                            <span>اختلاف با ماندهٔ پیامک</span>
+                            <span className="whitespace-nowrap">
+                              {balanceDifference > 0 ? "+" : balanceDifference < 0 ? "−" : ""}
+                              {faMoney(Math.abs(balanceDifference))} تومان
+                            </span>
+                          </p>
+                        </div>
+                      )}
+                    </button>
+                    <button type="button" className="btn btn-mint btn-sm shrink-0" onClick={(event) => { event.stopPropagation(); setSmsTemplatePick(item); }}>
+                      پرکاربرد
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm !w-8 !h-8 !p-0 shrink-0"
+                      aria-label="نادیده گرفتن پیامک" title="نادیده گرفتن (ثبت نشود)"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        markSmsIgnored(item.id);
+                        setPendingSms(loadPendingSms());
+                        toast("ok", "پیامک نادیده گرفته شد و دوباره اضافه نمی‌شود.");
+                      }}>
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         ) : (
